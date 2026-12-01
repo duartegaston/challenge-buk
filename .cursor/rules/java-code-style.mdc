@@ -1,0 +1,43 @@
+---
+description: Convenciones de código Java: clean code, SOLID, idioma y uso de comentarios
+globs: **/*.java
+alwaysApply: false
+---
+
+# Estilo de código Java
+
+## Idioma
+
+Identificadores en inglés. Comentarios en castellano, y solo cuando explican una
+restricción que el código no puede mostrar (una regla del negocio, un límite del
+proveedor, una concurrencia). Nunca para narrar la línea siguiente.
+
+```java
+// ❌ incrementa el contador
+counter++;
+
+// ✅ SendGrid limita a 100 destinatarios por request, por eso particionamos
+List<List<Recipient>> batches = partition(recipients, SENDGRID_MAX_RECIPIENTS);
+```
+
+## Reglas concretas
+
+- `record` para value objects y DTOs. Inmutabilidad por defecto; sin setters.
+- Constructor injection con campos `private final`. Prohibido `@Autowired` en campos.
+- Sin `null` como valor de retorno: `Optional` o excepción de dominio.
+- Validá invariantes en el constructor del value object, no en el caller.
+- Métodos cortos con un solo nivel de abstracción. Si necesita comentario para
+  entenderse, extraé un método con nombre.
+- Excepciones de dominio propias (`NotificationNotRenderableException`), nunca
+  `RuntimeException` pelada ni `catch (Exception e)` silencioso.
+- Logs con placeholders de SLF4J (`log.warn("quota exceeded for {}", id)`), nunca
+  concatenación, y nunca datos personales completos en el mensaje.
+
+## SOLID aplicado a este proyecto
+
+- **S**: una definición de notificación describe *qué pasó*; nunca renderiza ni envía.
+- **O**: agregar un canal es agregar clases nuevas, sin tocar las definiciones existentes.
+- **L**: todo `ChannelRenderer` tiene que ser intercambiable sin condicionales por tipo.
+- **I**: puertos chicos y por capacidad (`EmailGateway`, `RecipientResolver`), no un
+  `NotificationService` con diez métodos.
+- **D**: el dominio depende de puertos; los adapters de infraestructura los implementan.

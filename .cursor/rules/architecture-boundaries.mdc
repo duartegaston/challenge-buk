@@ -1,0 +1,43 @@
+---
+description: Bordes de la arquitectura hexagonal pragmatica y reglas de dependencia entre paquetes
+globs: src/main/java/**/*.java
+alwaysApply: false
+---
+
+# Bordes de la arquitectura
+
+Hexagonal pragmática en **un solo módulo Maven**, organizada por feature.
+
+```
+cl.buk.notifications
+├─ catalog/        definiciones de notificación (parte 1.1) - dominio puro
+├─ dispatch/       caso de uso, políticas y puertos (parte 1.2)
+├─ channel/        contrato de canal + renderers de contenido
+├─ worker/         drenado del outbox y política de reintento
+├─ infrastructure/ adapters: JPA, SendGrid, configuración
+└─ web/            controllers REST y vista Thymeleaf
+```
+
+## Reglas de dependencia (no negociables)
+
+- `catalog` **no importa nada** de Spring, JPA, `channel`, `dispatch` ni `infrastructure`.
+  Es el requisito del enunciado: agregar un canal no debe tocar la definición.
+- `dispatch` define sus puertos como interfaces propias y depende solo de `catalog`,
+  `channel` y esos puertos. No importa `infrastructure` ni `web`.
+- `infrastructure` y `web` pueden importar hacia adentro; nunca al revés.
+- Las entidades JPA viven en `infrastructure/persistence` y no cruzan el borde:
+  los adapters traducen a objetos de dominio.
+
+## Cuándo crear un puerto
+
+Solo si cruza hacia afuera del proceso o hacia un detalle reemplazable:
+`EmailGateway`, `DeliveryRepository`, `RecipientResolver`, `Clock`.
+
+No crees puertos para lógica interna (`QuotaPolicy` es una clase de dominio, no un puerto).
+
+## Fail fast al arrancar
+
+La validación del catálogo corre al iniciar la aplicación: si una notificación
+ruteada a un canal no tiene renderer, la app **no levanta**. Ese chequeo es la
+respuesta al dolor de "horas buscando el nombre mal escrito": el error aparece en
+el arranque, no en producción.

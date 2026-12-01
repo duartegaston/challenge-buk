@@ -1,0 +1,47 @@
+---
+description: Reglas de persistencia PostgreSQL, migraciones Flyway, indices y prohibicion de N+1
+globs: src/main/java/**/persistence/**/*.java,src/main/resources/db/**/*.sql
+alwaysApply: false
+---
+
+# Persistencia PostgreSQL
+
+## Migraciones
+
+- Todo cambio de esquema va en `src/main/resources/db/migration/V{n}__{descripcion}.sql`.
+- Nunca editás una migración ya commiteada: agregás una nueva.
+- `ddl-auto: validate`. Hibernate no crea ni modifica esquema.
+- Índices explícitos en la migración, con comentario en castellano que diga qué
+  consulta los usa.
+
+## Prohibido N+1
+
+- Toda consulta que devuelva una lista y luego acceda a relaciones usa `JOIN FETCH`
+  o una proyección.
+- Relaciones `@ManyToOne` siempre `fetch = FetchType.LAZY`.
+- Para listados (historial, UI) usá proyecciones a `record`, no entidades completas.
+- Si agregás una consulta nueva, verificala con `spring.jpa.properties.hibernate.generate_statistics=true`
+  en el test de integración o revisando el log de SQL.
+
+## Outbox y concurrencia
+
+La app corre en varias instancias EC2. El worker **siempre** toma trabajo así:
+
+```sql
+SELECT * FROM notification_delivery
+WHERE status = 'PENDING' AND next_attempt_at <= now()
+ORDER BY next_attempt_at
+LIMIT :batch
+FOR UPDATE SKIP LOCKED;
+```
+
+Sin `SKIP LOCKED` dos instancias procesan la misma fila y el usuario recibe dos correos.
+
+La garantía de "un solo correo" la da el índice **único** sobre la clave de
+idempotencia, no el lock: el worker es *at least once* por definición.
+
+## Volumen
+
+Se esperan hasta 500.000 inserts por hora. En cada consulta nueva preguntate si el
+índice la cubre para un solo destinatario o si hace scan de toda la tabla. La
+retención y el particionado se documentan como paso siguiente, no se implementan.

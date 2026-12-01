@@ -1,0 +1,42 @@
+---
+description: Reglas para el documento de solucion en castellano y los diagramas Mermaid
+globs: docs/**/*.md,README.md
+alwaysApply: false
+---
+
+# Documentación
+
+## Idioma y tono
+
+Castellano, lenguaje natural, en primera persona del plural ("decidimos", "asumimos").
+Escribí para alguien que no leyó el código: nada de jerga interna ni nombres de clase
+sin explicar qué hacen.
+
+## El documento de solución (máximo 5 páginas)
+
+`docs/solucion.md` sigue este orden y no se pasa de 5 páginas:
+
+1. Supuestos (qué dimos por sentado que el enunciado no dice)
+2. Requisitos que resolvemos y los dolores del enunciado que atacan
+3. Solución propuesta (flujo end-to-end en prosa)
+4. Decisiones y trade-offs: cada una con las alternativas evaluadas y por qué se descartaron
+5. Riesgos y qué dejamos afuera a propósito
+6. Anexo: diagramas
+
+Todo lo que no entra en 5 páginas va al anexo o a `docs/SPEC.md`.
+
+## Regla de oro de las decisiones
+
+Ninguna decisión se enuncia sola. Siempre: **qué elegimos, qué dos o tres
+alternativas había, qué costo aceptamos**. Si no hay costo identificado, la decisión
+está mal explicada.
+
+## Diagramas
+
+Mermaid embebido en Markdown, no imágenes. Mínimo dos:
+
+- Arquitectura general: quién llama a quién, dónde está el borde del proceso.
+- Modelo de datos: tablas, claves e índices relevantes (`erDiagram`).
+
+Un diagrama de secuencia del flujo `send()` → outbox → worker → SendGrid suma mucho
+y conviene tenerlo. Cada diagrama lleva una o dos frases que expliquen qué mirar.

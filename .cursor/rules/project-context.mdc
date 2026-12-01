@@ -1,0 +1,34 @@
+---
+description: Contexto base del challenge de Buk - central de notificaciones. Alcance, stack y principio rector.
+alwaysApply: true
+---
+
+# Challenge Buk - Central de Notificaciones
+
+Antes de proponer o escribir código, leé `docs/SPEC.md` (contexto, decisiones y modelo)
+y `docs/PLAN.md` (fases y commits). Si una decisión ya está tomada ahí, respetala;
+si la contradecís, decilo explícito y justificá el cambio.
+
+## Stack fijo
+
+- Java 21, Spring Boot 3.5.16, Maven (wrapper `./mvnw`).
+- PostgreSQL + Flyway. Thymeleaf para la UI de historial.
+- Postgres local instalado con Homebrew. No hay Docker en esta máquina:
+  no uses Testcontainers, dejá `docker-compose.yml` solo como alternativa documentada.
+
+## Principio rector
+
+**La solución más simple que cumple el requisito gana.** Este es un challenge evaluado
+por claridad de diseño y capacidad de justificar trade-offs, no por cantidad de capas.
+
+- No agregues broker de mensajes, cache distribuido, microservicios ni librerías
+  de terceros si Postgres y Spring alcanzan.
+- No crees una interfaz con una sola implementación salvo que marque un borde real
+  del hexágono (puerto a infraestructura) o la necesite un test.
+- Cada abstracción nueva tiene que poder explicarse en una frase: qué problema del
+  enunciado resuelve.
+
+## Idioma
+
+- Código, nombres, logs y mensajes de commit: **inglés**.
+- Comentarios en el código y documentación: **castellano**.

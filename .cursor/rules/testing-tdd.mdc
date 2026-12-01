@@ -1,0 +1,51 @@
+---
+description: Flujo TDD, casos borde obligatorios y estrategia de cobertura para los tests
+globs: src/test/**/*.java
+alwaysApply: false
+---
+
+# Tests y TDD
+
+## Flujo
+
+Test primero en toda regla de negocio: escribí el test que falla, implementá lo
+mínimo para que pase, refactorizá. Para adapters de infraestructura (SendGrid, JPA)
+el test puede ir después, pero antes del commit.
+
+## Nombres
+
+Un test describe comportamiento, no implementación:
+
+```java
+// ❌
+void testSend()
+
+// ✅
+void doesNotCreateASecondDeliveryWhenTheSameNotificationIsSentTwice()
+void allowsCriticalNotificationsEvenWhenTheDailyQuotaIsExhausted()
+```
+
+## Casos borde que sí o sí tienen test
+
+- Dos `send()` con la misma clave de idempotencia → una sola fila, un solo correo.
+- Cupo diario agotado → la notificación queda `SUPPRESSED` y no se envía.
+- Notificación `CRITICAL` con cupo agotado → se envía igual.
+- Destinatario sin email → no se crea delivery de email y el motivo queda registrado.
+- Fallo del gateway → `FAILED` con `attempts` incrementado y reintento posterior exitoso.
+- Dos workers concurrentes sobre el mismo lote → cada fila se procesa una sola vez.
+- Notificación ruteada a un canal sin renderer → la aplicación no arranca.
+
+## Herramientas
+
+- JUnit 5 + AssertJ + Mockito. Mockeá **puertos**, nunca value objects ni records.
+- `Clock` inyectado como puerto: nada de `LocalDateTime.now()` dentro del dominio,
+  así los tests de cupo diario y backoff son deterministas.
+- Tests de dominio y políticas: unitarios, sin contexto de Spring.
+- Tests de persistencia y concurrencia: `@SpringBootTest` contra el Postgres local
+  (perfil `test`, base dedicada). No hay Docker, así que no uses Testcontainers.
+
+## Cobertura
+
+JaCoCo con umbral de línea del 80% sobre `catalog`, `dispatch`, `channel` y `worker`.
+Los paquetes `web` y `infrastructure` quedan excluidos del umbral: ahí el valor está
+en un par de tests de integración, no en el porcentaje.

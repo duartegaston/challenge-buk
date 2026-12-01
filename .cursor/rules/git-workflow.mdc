@@ -1,0 +1,37 @@
+---
+description: Autoria de commits, formato Conventional Commits y granularidad por capa
+alwaysApply: true
+---
+
+# Git
+
+## Autoría
+
+Todos los commits van a nombre de **Gaston Duarte `<duartegaston07@gmail.com>`**,
+ya configurado en `.git/config` local.
+
+- **Nunca** agregues trailers `Co-authored-by`, `Generated with`, ni ninguna
+  referencia a Cursor, Claude o cualquier herramienta de IA en el mensaje de commit.
+- No toques `user.name` ni `user.email`.
+
+## Formato
+
+Conventional Commits, descripción en inglés, imperativo, en minúscula:
+
+```
+feat(dispatch): write deliveries to the outbox within the caller transaction
+test(antispam): cover daily quota exhaustion and critical bypass
+docs: add architecture and data model diagrams
+fix(worker): avoid double delivery when two instances poll the same batch
+```
+
+Scopes válidos: `catalog`, `dispatch`, `channel`, `email`, `worker`, `persistence`,
+`api`, `ui`, `antispam`, `config`.
+
+## Granularidad
+
+Un commit = una capa o una capacidad, con sus tests, que compila y pasa `./mvnw test`.
+Seguí el orden de `docs/PLAN.md`. No mezcles migración de base, caso de uso y
+controller en el mismo commit: el objetivo es que cada commit sea revisable solo.
+
+Antes de commitear: `./mvnw -q verify` tiene que pasar.
