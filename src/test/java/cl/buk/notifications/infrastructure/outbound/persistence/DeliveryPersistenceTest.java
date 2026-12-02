@@ -6,6 +6,7 @@ import cl.buk.notifications.domain.catalog.RecipientId;
 import cl.buk.notifications.domain.catalog.Urgency;
 import cl.buk.notifications.domain.channel.Channel;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryOutcome;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.port.DeliveryRepository;
@@ -64,7 +65,7 @@ class DeliveryPersistenceTest extends PostgresIntegrationTest {
     @Test
     @DisplayName("un alta pendiente se lee de vuelta con los mismos datos de dominio")
     void persistsAPendingDeliveryAndReadsItBack() throws Exception {
-        Delivery saved = deliveries.register(pending(CAMILA_ID, CAMILA_EMAIL, IDEMPOTENCY_KEY));
+        Delivery saved = registered(deliveries.register(pending(CAMILA_ID, CAMILA_EMAIL, IDEMPOTENCY_KEY)));
 
         Delivery loaded = deliveries.findById(saved.id()).orElseThrow();
 
@@ -98,10 +99,15 @@ class DeliveryPersistenceTest extends PostgresIntegrationTest {
     @Test
     @DisplayName("un destinatario sin email queda registrado: la ausencia es un dato, no un error de esquema")
     void persistsADeliveryWithoutRecipientEmail() {
-        Delivery saved = deliveries.register(pending(
-                IGNACIO_ID, null, "employee.birthday:" + IGNACIO_ID + ":2026-12-02:EMAIL"));
+        Delivery saved = registered(deliveries.register(pending(
+                IGNACIO_ID, null, "employee.birthday:" + IGNACIO_ID + ":2026-12-02:EMAIL")));
 
         assertThat(deliveries.findById(saved.id()).orElseThrow().recipientEmail()).isNull();
+    }
+
+    private static Delivery registered(DeliveryOutcome outcome) {
+        assertThat(outcome).isInstanceOf(DeliveryOutcome.Created.class);
+        return ((DeliveryOutcome.Created) outcome).delivery();
     }
 
     private static NewDelivery pending(UUID recipientId, String email, String idempotencyKey) {

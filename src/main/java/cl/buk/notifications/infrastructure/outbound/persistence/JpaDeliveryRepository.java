@@ -4,8 +4,10 @@ import cl.buk.notifications.domain.catalog.NotificationCode;
 import cl.buk.notifications.domain.catalog.RecipientId;
 import cl.buk.notifications.domain.delivery.Delivery;
 import cl.buk.notifications.domain.delivery.DeliveryId;
+import cl.buk.notifications.domain.delivery.DeliveryOutcome;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.port.DeliveryRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,17 +17,76 @@ import java.util.UUID;
 @Repository
 class JpaDeliveryRepository implements DeliveryRepository {
 
-    private final DeliveryJpaRepository deliveries;
+    // ON CONFLICT y no un catch: Spring no soporta savepoints sobre Hibernate,
+    // y atrapar la violación deja la transacción del caller en rollback-only.
+    // El índice único sigue siendo quien garantiza una sola fila.
+    private static final String INSERT_DELIVERY = """
+            INSERT INTO notification_delivery (
+                id, company_id, notification_code, category, urgency, recipient_id,
+                recipient_email, channel, status, idempotency_key, payload, attempts,
+                suppression_reason, requested_at, next_attempt_at)
+            VALUES (
+                :id, :companyId, :notificationCode, :category, :urgency, :recipientId,
+                :recipientEmail, :channel, :status, :idempotencyKey, CAST(:payload AS jsonb), 0,
+                :suppressionReason, :requestedAt, :nextAttemptAt)
+            ON CONFLICT (idempotency_key) DO NOTHING
+            """;
 
-    JpaDeliveryRepository(DeliveryJpaRepository deliveries) {
+    private final DeliveryJpaRepository deliveries;
+    private final EntityManager entityManager;
+
+    JpaDeliveryRepository(DeliveryJpaRepository deliveries, EntityManager entityManager) {
         this.deliveries = deliveries;
+        this.entityManager = entityManager;
     }
 
     @Override
     @Transactional
-    public Delivery register(NewDelivery delivery) {
-        DeliveryEntity saved = deliveries.saveAndFlush(DeliveryEntity.from(UUID.randomUUID(), delivery));
-        return toDomain(saved);
+    public DeliveryOutcome register(NewDelivery delivery) {
+        UUID id = UUID.randomUUID();
+        int inserted = entityManager.createNativeQuery(INSERT_DELIVERY)
+                .setParameter("id", id)
+                .setParameter("companyId", delivery.companyId())
+                .setParameter("notificationCode", delivery.notificationCode().value())
+                .setParameter("category", delivery.category().name())
+                .setParameter("urgency", delivery.urgency().name())
+                .setParameter("recipientId", delivery.recipientId().value())
+                .setParameter("recipientEmail", delivery.recipientEmail())
+                .setParameter("channel", delivery.channel().name())
+                .setParameter("status", delivery.status().name())
+                .setParameter("idempotencyKey", delivery.idempotencyKey())
+                .setParameter("payload", delivery.payload())
+                .setParameter("suppressionReason", delivery.suppressionReason())
+                .setParameter("requestedAt", delivery.requestedAt())
+                .setParameter("nextAttemptAt", delivery.nextAttemptAt())
+                .executeUpdate();
+        if (inserted == 0) {
+            return DeliveryOutcome.alreadyRegistered();
+        }
+        return DeliveryOutcome.created(fromNew(id, delivery));
+    }
+
+    private static Delivery fromNew(UUID id, NewDelivery delivery) {
+        return new Delivery(
+                DeliveryId.of(id),
+                delivery.companyId(),
+                delivery.notificationCode(),
+                delivery.category(),
+                delivery.urgency(),
+                delivery.recipientId(),
+                delivery.recipientEmail(),
+                delivery.channel(),
+                delivery.status(),
+                delivery.idempotencyKey(),
+                delivery.payload(),
+                0,
+                null,
+                null,
+                null,
+                delivery.suppressionReason(),
+                delivery.requestedAt(),
+                delivery.nextAttemptAt(),
+                null);
     }
 
     @Override

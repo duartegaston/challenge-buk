@@ -5,7 +5,6 @@ import cl.buk.notifications.domain.catalog.Urgency;
 import cl.buk.notifications.domain.channel.Channel;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.FailureKind;
-import cl.buk.notifications.domain.delivery.NewDelivery;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -162,25 +161,5 @@ class DeliveryEntity {
 
     Instant getSentAt() {
         return sentAt;
-    }
-
-    static DeliveryEntity from(UUID id, NewDelivery delivery) {
-        DeliveryEntity entity = new DeliveryEntity();
-        entity.id = id;
-        entity.companyId = delivery.companyId();
-        entity.notificationCode = delivery.notificationCode().value();
-        entity.category = delivery.category();
-        entity.urgency = delivery.urgency();
-        entity.recipientId = delivery.recipientId().value();
-        entity.recipientEmail = delivery.recipientEmail();
-        entity.channel = delivery.channel();
-        entity.status = delivery.status();
-        entity.idempotencyKey = delivery.idempotencyKey();
-        entity.payload = delivery.payload();
-        entity.attempts = 0;
-        entity.suppressionReason = delivery.suppressionReason();
-        entity.requestedAt = delivery.requestedAt();
-        entity.nextAttemptAt = delivery.nextAttemptAt();
-        return entity;
     }
 }

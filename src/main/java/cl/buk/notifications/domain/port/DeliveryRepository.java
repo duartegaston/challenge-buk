@@ -2,6 +2,7 @@ package cl.buk.notifications.domain.port;
 
 import cl.buk.notifications.domain.delivery.Delivery;
 import cl.buk.notifications.domain.delivery.DeliveryId;
+import cl.buk.notifications.domain.delivery.DeliveryOutcome;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 
 import java.util.Optional;
@@ -12,7 +13,7 @@ import java.util.Optional;
  */
 public interface DeliveryRepository {
 
-    Delivery register(NewDelivery delivery);
+    DeliveryOutcome register(NewDelivery delivery);
 
     Optional<Delivery> findById(DeliveryId id);
 }
