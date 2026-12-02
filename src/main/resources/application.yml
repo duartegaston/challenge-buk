@@ -29,3 +29,19 @@ management:
     web:
       exposure:
         include: health,info
+
+---
+# Perfil de demo: muestra el SQL para poder explicar en vivo que consultas se ejecutan.
+# Los tests no necesitan perfil propio: Testcontainers les inyecta el datasource.
+spring:
+  config:
+    activate:
+      on-profile: local
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+
+logging:
+  level:
+    org.hibernate.SQL: debug
