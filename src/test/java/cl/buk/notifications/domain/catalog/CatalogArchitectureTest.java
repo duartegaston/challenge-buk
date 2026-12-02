@@ -15,44 +15,43 @@ class CatalogArchitectureTest {
 
     // domain no conoce frameworks ni a las capas de afuera. catalog tampoco conoce el canal:
     // agregar un canal no toca la definición.
-    private static final List<String> DOMAIN_FORBIDDEN = List.of(
-            "org.springframework",
-            "jakarta.persistence",
-            "javax.persistence",
-            "org.hibernate",
-            "cl.buk.notifications.application",
-            "cl.buk.notifications.infrastructure");
+    private static final String SPRING = "org.springframework";
+    private static final String JAKARTA_PERSISTENCE = "jakarta.persistence";
+    private static final String JAVAX_PERSISTENCE = "javax.persistence";
+    private static final String HIBERNATE = "org.hibernate";
+    private static final String APPLICATION = "cl.buk.notifications.application";
+    private static final String INFRASTRUCTURE = "cl.buk.notifications.infrastructure";
+    private static final String CHANNEL = "cl.buk.notifications.domain.channel";
+    private static final String JAVA_SOURCE = ".java";
 
-    private static final List<String> CATALOG_FORBIDDEN = List.of(
-            "cl.buk.notifications.domain.channel");
+    private static final List<String> DOMAIN_FORBIDDEN = List.of(
+            SPRING, JAKARTA_PERSISTENCE, JAVAX_PERSISTENCE, HIBERNATE, APPLICATION, INFRASTRUCTURE);
+
+    private static final List<String> CATALOG_FORBIDDEN = List.of(CHANNEL);
+
+    private static final Path DOMAIN = Path.of("src/main/java/cl/buk/notifications/domain");
 
     @Test
     @DisplayName("un import de Spring, JPA, application, infrastructure o channel es una dependencia prohibida")
     void flagsFrameworkAndOuterLayerImports() {
-        assertThat(violations("import org.springframework.stereotype.Component;", DOMAIN_FORBIDDEN))
-                .contains("org.springframework");
-        assertThat(violations("import jakarta.persistence.Entity;", DOMAIN_FORBIDDEN))
-                .contains("jakarta.persistence");
-        assertThat(violations("import javax.persistence.Id;", DOMAIN_FORBIDDEN))
-                .contains("javax.persistence");
-        assertThat(violations("import org.hibernate.annotations.Type;", DOMAIN_FORBIDDEN))
-                .contains("org.hibernate");
-        assertThat(violations("import cl.buk.notifications.application.send.SendNotification;", DOMAIN_FORBIDDEN))
-                .contains("cl.buk.notifications.application");
-        assertThat(violations("import cl.buk.notifications.infrastructure.outbound.persistence.DeliveryEntity;", DOMAIN_FORBIDDEN))
-                .contains("cl.buk.notifications.infrastructure");
-        assertThat(violations("import cl.buk.notifications.domain.channel.Channel;", CATALOG_FORBIDDEN))
-                .contains("cl.buk.notifications.domain.channel");
+        assertThat(violations(importOf(SPRING, "stereotype.Component"), DOMAIN_FORBIDDEN)).contains(SPRING);
+        assertThat(violations(importOf(JAKARTA_PERSISTENCE, "Entity"), DOMAIN_FORBIDDEN)).contains(JAKARTA_PERSISTENCE);
+        assertThat(violations(importOf(JAVAX_PERSISTENCE, "Id"), DOMAIN_FORBIDDEN)).contains(JAVAX_PERSISTENCE);
+        assertThat(violations(importOf(HIBERNATE, "annotations.Type"), DOMAIN_FORBIDDEN)).contains(HIBERNATE);
+        assertThat(violations(importOf(APPLICATION, "send.SendNotification"), DOMAIN_FORBIDDEN)).contains(APPLICATION);
+        assertThat(violations(importOf(INFRASTRUCTURE, "outbound.persistence.DeliveryEntity"), DOMAIN_FORBIDDEN))
+                .contains(INFRASTRUCTURE);
+        assertThat(violations(importOf(CHANNEL, "Channel"), CATALOG_FORBIDDEN)).contains(CHANNEL);
     }
 
     @Test
     @DisplayName("mencionar la regla en un comentario no cuenta como dependencia")
     void ignoresForbiddenNamesInsideComments() {
         String source = """
-                // org.springframework no entra en este paquete
-                /* jakarta.persistence tampoco */
+                // %s no entra en este paquete
+                /* %s tampoco */
                 record Example() {}
-                """;
+                """.formatted(SPRING, JAKARTA_PERSISTENCE);
 
         assertThat(violations(source, DOMAIN_FORBIDDEN)).isEmpty();
         assertThat(violations(source, CATALOG_FORBIDDEN)).isEmpty();
@@ -61,14 +60,13 @@ class CatalogArchitectureTest {
     @Test
     @DisplayName("domain no depende de Spring, JPA, application ni infrastructure, y catalog no depende del canal")
     void domainDoesNotDependOnFrameworksOrOuterLayers() throws IOException {
-        Path domain = Path.of("src/main/java/cl/buk/notifications/domain");
-        Path catalog = domain.resolve("catalog");
-        assertThat(domain).isDirectory();
+        Path catalog = DOMAIN.resolve("catalog");
+        assertThat(DOMAIN).isDirectory();
         assertThat(catalog).isDirectory();
 
         List<String> offenders = new ArrayList<>();
-        try (var files = Files.walk(domain)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+        try (var files = Files.walk(DOMAIN)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(JAVA_SOURCE)).toList()) {
                 String source = Files.readString(file);
                 List<String> found = new ArrayList<>(violations(source, DOMAIN_FORBIDDEN));
                 if (file.startsWith(catalog)) {
@@ -81,6 +79,10 @@ class CatalogArchitectureTest {
         }
 
         assertThat(offenders).isEmpty();
+    }
+
+    private static String importOf(String packageName, String typeName) {
+        return "import " + packageName + "." + typeName + ";";
     }
 
     private static List<String> violations(String source, List<String> forbidden) {

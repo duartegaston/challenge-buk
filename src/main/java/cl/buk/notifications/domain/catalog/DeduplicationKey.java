@@ -6,12 +6,18 @@ package cl.buk.notifications.domain.catalog;
  */
 public record DeduplicationKey(NotificationCode code, RecipientId recipient, String discriminator) {
 
+    private static final String SEPARATOR = ":";
+    private static final String MISSING_CODE_OR_RECIPIENT =
+            "deduplication key needs a notification code and a recipient";
+    private static final String MISSING_DISCRIMINATOR =
+            "deduplication key needs a business discriminator";
+
     public DeduplicationKey {
         if (code == null || recipient == null) {
-            throw new IllegalArgumentException("deduplication key needs a notification code and a recipient");
+            throw new IllegalArgumentException(MISSING_CODE_OR_RECIPIENT);
         }
         if (discriminator == null || discriminator.isBlank()) {
-            throw new IllegalArgumentException("deduplication key needs a business discriminator");
+            throw new IllegalArgumentException(MISSING_DISCRIMINATOR);
         }
     }
 
@@ -24,6 +30,6 @@ public record DeduplicationKey(NotificationCode code, RecipientId recipient, Str
      * qué notificación, persona y evento produjo la clave.
      */
     public String value() {
-        return code.value() + ":" + recipient.value() + ":" + discriminator;
+        return code.value() + SEPARATOR + recipient.value() + SEPARATOR + discriminator;
     }
 }

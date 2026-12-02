@@ -7,9 +7,12 @@ import java.time.LocalDate;
 
 public record BirthdayPayload(LocalDate celebrationDate) implements NotificationPayload {
 
+    private static final String MISSING_CELEBRATION_DATE =
+            "a birthday notification needs the celebration date";
+
     public BirthdayPayload {
         if (celebrationDate == null) {
-            throw new InvalidNotificationPayloadException("a birthday notification needs the celebration date");
+            throw new InvalidNotificationPayloadException(MISSING_CELEBRATION_DATE);
         }
     }
 }

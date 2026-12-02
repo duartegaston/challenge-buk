@@ -10,13 +10,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AbstractNotificationTest {
 
+    private static final NotificationCode SAMPLE_CODE = NotificationCode.of("sample.event");
+    private static final String EVENT_ID = "evt-1";
+    private static final RecipientId RECIPIENT = RecipientId.of(UUID.fromString("22222222-2222-2222-2222-222222222222"));
+
     private final SampleNotification notification = new SampleNotification();
-    private final RecipientId recipient = RecipientId.of(UUID.fromString("22222222-2222-2222-2222-222222222222"));
 
     @Test
     @DisplayName("la definición describe qué pasó, sin elegir canal")
     void exposesCodeCategoryUrgencyAndPayloadType() {
-        assertThat(notification.code()).isEqualTo(NotificationCode.of("sample.event"));
+        assertThat(notification.code()).isEqualTo(SAMPLE_CODE);
         assertThat(notification.category()).isEqualTo(NotificationCategory.CELEBRATION);
         assertThat(notification.urgency()).isEqualTo(Urgency.NORMAL);
         assertThat(notification.payloadType()).isEqualTo(SamplePayload.class);
@@ -25,20 +28,20 @@ class AbstractNotificationTest {
     @Test
     @DisplayName("un payload del tipo declarado se acepta y arma la clave de deduplicación")
     void acceptsAPayloadOfTheDeclaredType() {
-        SamplePayload payload = new SamplePayload("evt-1");
+        SamplePayload payload = new SamplePayload(EVENT_ID);
 
         assertThat(notification.requirePayload(payload)).isEqualTo(payload);
-        assertThat(notification.deduplicationKey(recipient, payload).value())
-                .contains("sample.event", "evt-1");
+        assertThat(notification.deduplicationKey(RECIPIENT, payload).value())
+                .contains(SAMPLE_CODE.value(), EVENT_ID);
     }
 
     @Test
     @DisplayName("un payload de otro tipo o ausente se rechaza antes de deduplicar")
     void rejectsAPayloadOfTheWrongType() {
-        assertThatThrownBy(() -> notification.requirePayload(new OtherPayload("evt-1")))
+        assertThatThrownBy(() -> notification.requirePayload(new OtherPayload(EVENT_ID)))
                 .isInstanceOf(InvalidNotificationPayloadException.class)
-                .hasMessageContaining("sample.event")
-                .hasMessageContaining("SamplePayload");
+                .hasMessageContaining(SAMPLE_CODE.value())
+                .hasMessageContaining(SamplePayload.class.getSimpleName());
         assertThatThrownBy(() -> notification.requirePayload(null))
                 .isInstanceOf(InvalidNotificationPayloadException.class);
     }
@@ -53,7 +56,7 @@ class AbstractNotificationTest {
 
         @Override
         public NotificationCode code() {
-            return NotificationCode.of("sample.event");
+            return SAMPLE_CODE;
         }
 
         @Override

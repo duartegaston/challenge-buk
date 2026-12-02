@@ -10,13 +10,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RecipientIdTest {
 
+    private static final UUID ANA = UUID.fromString("22222222-2222-2222-2222-222222222222");
+
     @Test
     @DisplayName("el destinatario se identifica por su id")
     void identifiesTheRecipientByItsId() {
-        UUID id = UUID.fromString("22222222-2222-2222-2222-222222222222");
-
-        assertThat(RecipientId.of(id).value()).isEqualTo(id);
-        assertThat(RecipientId.of(id)).isEqualTo(new RecipientId(id));
+        assertThat(RecipientId.of(ANA).value()).isEqualTo(ANA);
+        assertThat(RecipientId.of(ANA)).isEqualTo(new RecipientId(ANA));
     }
 
     @Test

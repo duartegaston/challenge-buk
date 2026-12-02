@@ -8,14 +8,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NotificationCodeTest {
 
+    private static final String BIRTHDAY = "employee.birthday";
+    private static final String ANNIVERSARY = "employee.anniversary";
+    private static final String BLANK = "  ";
+    private static final String NOT_DOTTED = "Birthday";
+    private static final String SINGLE_SEGMENT = "employee";
+    private static final String UPPERCASE_SEGMENT = "employee.Birthday";
+
     @Test
     @DisplayName("el código identifica la notificación y se compara por valor")
     void identifiesTheNotificationByItsCode() {
-        NotificationCode code = NotificationCode.of("employee.birthday");
+        NotificationCode code = NotificationCode.of(BIRTHDAY);
 
-        assertThat(code.value()).isEqualTo("employee.birthday");
-        assertThat(code).isEqualTo(NotificationCode.of("employee.birthday"));
-        assertThat(code).isNotEqualTo(NotificationCode.of("employee.anniversary"));
+        assertThat(code.value()).isEqualTo(BIRTHDAY);
+        assertThat(code).isEqualTo(NotificationCode.of(BIRTHDAY));
+        assertThat(code).isNotEqualTo(NotificationCode.of(ANNIVERSARY));
     }
 
     @Test
@@ -23,13 +30,13 @@ class NotificationCodeTest {
     void rejectsCodesThatAreNotDottedLowercase() {
         assertThatThrownBy(() -> NotificationCode.of(null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> NotificationCode.of("  "))
+        assertThatThrownBy(() -> NotificationCode.of(BLANK))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> NotificationCode.of("Birthday"))
+        assertThatThrownBy(() -> NotificationCode.of(NOT_DOTTED))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> NotificationCode.of("employee"))
+        assertThatThrownBy(() -> NotificationCode.of(SINGLE_SEGMENT))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> NotificationCode.of("employee.Birthday"))
+        assertThatThrownBy(() -> NotificationCode.of(UPPERCASE_SEGMENT))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

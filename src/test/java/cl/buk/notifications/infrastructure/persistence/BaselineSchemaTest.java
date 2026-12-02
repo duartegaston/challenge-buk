@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BaselineSchemaTest extends PostgresIntegrationTest {
 
     private static final UUID DEMO_COMPANY_CHILE = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final String CHILE_TIME_ZONE = "America/Santiago";
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -23,7 +24,7 @@ class BaselineSchemaTest extends PostgresIntegrationTest {
         String zone = jdbc.queryForObject(
                 "SELECT time_zone FROM company WHERE id = ?", String.class, DEMO_COMPANY_CHILE);
 
-        assertThat(zone).isEqualTo("America/Santiago");
+        assertThat(zone).isEqualTo(CHILE_TIME_ZONE);
     }
 
     @Test

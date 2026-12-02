@@ -2,7 +2,6 @@ package cl.buk.notifications.domain.catalog.birthday;
 
 import cl.buk.notifications.domain.catalog.InvalidNotificationPayloadException;
 import cl.buk.notifications.domain.catalog.NotificationCategory;
-import cl.buk.notifications.domain.catalog.NotificationCode;
 import cl.buk.notifications.domain.catalog.NotificationPayload;
 import cl.buk.notifications.domain.catalog.RecipientId;
 import cl.buk.notifications.domain.catalog.Urgency;
@@ -18,15 +17,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class BirthNotificationTest {
 
     private static final LocalDate CELEBRATION = LocalDate.parse("2026-12-01");
+    private static final RecipientId ANA = RecipientId.of(UUID.fromString("22222222-2222-2222-2222-222222222222"));
+    private static final RecipientId LEO = RecipientId.of(UUID.fromString("33333333-3333-3333-3333-333333333333"));
 
     private final BirthNotification notification = new BirthNotification();
-    private final RecipientId ana = RecipientId.of(UUID.fromString("22222222-2222-2222-2222-222222222222"));
-    private final RecipientId leo = RecipientId.of(UUID.fromString("33333333-3333-3333-3333-333333333333"));
 
     @Test
     @DisplayName("un cumpleaños es una celebración normal, identificada por su código")
     void describesABirthdayAsANormalCelebration() {
-        assertThat(notification.code()).isEqualTo(NotificationCode.of("employee.birthday"));
+        assertThat(notification.code()).isEqualTo(BirthNotification.CODE);
         assertThat(notification.category()).isEqualTo(NotificationCategory.CELEBRATION);
         assertThat(notification.urgency()).isEqualTo(Urgency.NORMAL);
         assertThat(notification.payloadType()).isEqualTo(BirthdayPayload.class);
@@ -37,19 +36,19 @@ class BirthNotificationTest {
     void keepsAStableDeduplicationKeyForTheSamePersonAndDay() {
         BirthdayPayload payload = new BirthdayPayload(CELEBRATION);
 
-        assertThat(notification.deduplicationKey(ana, payload))
-                .isEqualTo(notification.deduplicationKey(ana, new BirthdayPayload(CELEBRATION)));
+        assertThat(notification.deduplicationKey(ANA, payload))
+                .isEqualTo(notification.deduplicationKey(ANA, new BirthdayPayload(CELEBRATION)));
     }
 
     @Test
     @DisplayName("otro día u otra persona es otro cumpleaños")
     void changesTheDeduplicationKeyWhenTheDayOrThePersonChanges() {
-        var onTheDay = notification.deduplicationKey(ana, new BirthdayPayload(CELEBRATION));
+        var onTheDay = notification.deduplicationKey(ANA, new BirthdayPayload(CELEBRATION));
 
         assertThat(onTheDay).isNotEqualTo(
-                notification.deduplicationKey(ana, new BirthdayPayload(CELEBRATION.plusDays(1))));
+                notification.deduplicationKey(ANA, new BirthdayPayload(CELEBRATION.plusDays(1))));
         assertThat(onTheDay).isNotEqualTo(
-                notification.deduplicationKey(leo, new BirthdayPayload(CELEBRATION)));
+                notification.deduplicationKey(LEO, new BirthdayPayload(CELEBRATION)));
     }
 
     @Test
@@ -64,7 +63,7 @@ class BirthNotificationTest {
     void rejectsAPayloadOfAnotherNotification() {
         assertThatThrownBy(() -> notification.requirePayload(new OtherPayload()))
                 .isInstanceOf(InvalidNotificationPayloadException.class)
-                .hasMessageContaining("employee.birthday");
+                .hasMessageContaining(BirthNotification.CODE.value());
     }
 
     private record OtherPayload() implements NotificationPayload {
