@@ -9,7 +9,7 @@ import cl.buk.notifications.domain.catalog.Urgency;
 
 public final class BirthNotification extends AbstractNotification<BirthdayPayload> {
 
-    static final NotificationCode CODE = NotificationCode.of("employee.birthday");
+    public static final NotificationCode CODE = NotificationCode.of("employee.birthday");
 
     @Override
     public NotificationCode code() {

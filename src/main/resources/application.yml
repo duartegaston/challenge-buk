@@ -30,6 +30,19 @@ management:
       exposure:
         include: health,info
 
+# El routing vive en configuración: apagar un canal es cambiar esta property,
+# no tocar las definiciones. Una ruta sin renderer tira abajo el arranque.
+notifications:
+  enabled-channels:
+    EMAIL: true
+  routes:
+    CELEBRATION:
+      NORMAL:
+        - EMAIL
+  # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
+  email:
+    provider: fake
+
 ---
 # Perfil de demo: muestra el SQL para poder explicar en vivo que consultas se ejecutan.
 # Los tests no necesitan perfil propio: Testcontainers les inyecta el datasource.
