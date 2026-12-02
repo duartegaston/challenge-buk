@@ -39,6 +39,9 @@ notifications:
     CELEBRATION:
       NORMAL:
         - EMAIL
+  # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
+  email:
+    provider: fake
 
 ---
 # Perfil de demo: muestra el SQL para poder explicar en vivo que consultas se ejecutan.
