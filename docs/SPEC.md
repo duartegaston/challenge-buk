@@ -156,7 +156,7 @@ no toca la definición. `application` importa `domain` y no importa `infrastruct
 
 El corte se parece al de `application` / `domain` / `infrastructure/inbound` /
 `infrastructure/outbound`, con una carpeta por caso de uso. Dos piezas de ese modelo
-no entran, porque este sistema es un caño y no un CRUD:
+no entran, porque este sistema es un pipeline y no un CRUD:
 
 - No hay un repositorio de command y otro de query. La misma fila de
   `notification_delivery` es la cola, la idempotencia y la auditoría. Partirla en dos
