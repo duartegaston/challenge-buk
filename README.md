@@ -12,15 +12,6 @@ mensaje y deja un registro auditable de todo, incluso de lo que decidió no envi
 - Java 21
 - Docker (para PostgreSQL y para los tests de integración)
 
-Con Docker Desktop no hace falta nada más.
-
-Con Colima hay que levantar la VM una vez por sesión (`colima start`) y, para que
-Testcontainers encuentre el daemon, dejar dos valores en la configuración de la
-máquina: `docker.host=unix://$HOME/.colima/default/docker.sock` en
-`~/.testcontainers.properties` y `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`
-como variable de entorno. Queda fuera del repositorio a propósito: es configuración
-de una máquina, no del proyecto.
-
 ## Cómo levantarlo
 
 ```bash
