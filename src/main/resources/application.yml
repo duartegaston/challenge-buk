@@ -55,6 +55,12 @@ notifications:
   # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
   email:
     provider: fake
+    from: notificaciones@buk.cl
+    sendgrid:
+      api-key: ${SENDGRID_API_KEY:}
+      base-url: https://api.sendgrid.com
+      connect-timeout: 2s
+      read-timeout: 5s
 
 ---
 # Perfil de demo: muestra el SQL para poder explicar en vivo que consultas se ejecutan.

@@ -6,6 +6,7 @@ import cl.buk.notifications.domain.channel.Channel;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -23,7 +24,8 @@ public record NotificationProperties(
         @NotEmpty Map<NotificationCategory, Map<Urgency, List<Channel>>> routes,
         @NotNull @Valid Worker worker,
         @NotNull @Valid Retry retry,
-        @NotNull @Valid CircuitBreaker circuitBreaker) {
+        @NotNull @Valid CircuitBreaker circuitBreaker,
+        @NotNull @Valid Email email) {
 
     public record Worker(@Positive int batchSize, @NotNull Duration pollInterval, @Positive int maxAttempts) {
 
@@ -61,6 +63,29 @@ public record NotificationProperties(
         public CircuitBreaker {
             if (cooldown == null || cooldown.isZero() || cooldown.isNegative()) {
                 throw new IllegalArgumentException(COOLDOWN);
+            }
+        }
+    }
+
+    public record Email(@NotBlank String from, @NotNull @Valid SendGrid sendgrid) {
+    }
+
+    public record SendGrid(
+            String apiKey,
+            @NotBlank String baseUrl,
+            @NotNull Duration connectTimeout,
+            @NotNull Duration readTimeout) {
+
+        private static final String TIMEOUTS = "sendgrid timeouts must be positive";
+        private static final String BASE_URL = "sendgrid base url is required";
+
+        public SendGrid {
+            if (baseUrl == null || baseUrl.isBlank()) {
+                throw new IllegalArgumentException(BASE_URL);
+            }
+            if (connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
+                    || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative()) {
+                throw new IllegalArgumentException(TIMEOUTS);
             }
         }
     }
