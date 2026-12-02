@@ -12,4 +12,8 @@ public final class InvalidNotificationPayloadException extends RuntimeException 
                 + " expects " + expected.getSimpleName()
                 + " but received " + (actual == null ? "nothing" : actual.getClass().getSimpleName()));
     }
+
+    public InvalidNotificationPayloadException(String message) {
+        super(message);
+    }
 }
