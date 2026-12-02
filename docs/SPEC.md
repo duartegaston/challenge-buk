@@ -313,6 +313,7 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 | D-22 | Casos de uso con nombre explícito dentro de su feature | Un servicio de aplicación con varios métodos (menos clases, menos legible); una capa `application` separada (ordena por tipo y rompe el package-by-feature) | Cuatro clases con un solo método público |
 | D-23 | El outbox se escribe en la transacción del caller: si no se puede registrar la notificación, la operación de negocio falla | Registrar en una transacción aparte (la operación de negocio sobrevive, pero se pierde la notificación en silencio, que es el bug que vinimos a arreglar) | Un problema de la central puede voltear un alta de empleado |
 | D-24 | Sin cache de lecturas; para lotes, resolución de destinatarios en una sola query | Caffeine sobre `RecipientResolver` (ahorra lecturas, pero puede enviar a un email viejo durante el TTL y todavía no hay evidencia de que sea el cuello) | Una lectura por envío |
+| D-25 | La regla "catalog no depende de nadie" se chequea leyendo el fuente del paquete, sin librería nueva | ArchUnit (es el chequeo estándar y ve bytecode, pero suma una dependencia de test para una sola regla); módulos Maven separados (el compilador lo impide, ya descartado en D-03 por sobredimensionar la PoC) | El test lee texto: un nombre prohibido dentro de un string también falla, y no ve código generado |
 
 ## 8. Riesgos
 
