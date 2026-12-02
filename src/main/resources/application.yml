@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: notifications
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/notifications
+    username: notifications
+    password: notifications
+
+  jpa:
+    # Sin sesion abierta en la vista: los listados se resuelven con proyecciones
+    open-in-view: false
+    hibernate:
+      # El esquema lo maneja Flyway; Hibernate solo valida que coincida
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          # Todo instante se guarda en UTC; la zona de la empresa solo se usa para
+          # interpretar el dia del cupo anti-spam
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
