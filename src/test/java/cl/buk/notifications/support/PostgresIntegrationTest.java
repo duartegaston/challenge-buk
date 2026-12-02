@@ -15,7 +15,7 @@ public abstract class PostgresIntegrationTest {
     // primera clase y la siguiente reutilizaba el contexto de Spring contra un
     // puerto que ya no escuchaba.
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     static {
         POSTGRES.start();
