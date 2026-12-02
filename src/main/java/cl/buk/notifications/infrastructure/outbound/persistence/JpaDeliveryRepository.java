@@ -104,6 +104,14 @@ class JpaDeliveryRepository implements DeliveryRepository {
         return deliveries.lockPendingBatch(now, batchSize).stream().map(this::toDomain).toList();
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void update(Delivery delivery) {
+        DeliveryEntity entity = deliveries.findById(delivery.id().value())
+                .orElseThrow(() -> new IllegalArgumentException("unknown delivery " + delivery.id().value()));
+        entity.applyOutcome(delivery);
+    }
+
     private Delivery toDomain(DeliveryEntity entity) {
         return new Delivery(
                 DeliveryId.of(entity.getId()),

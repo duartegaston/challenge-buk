@@ -300,7 +300,7 @@ erDiagram
 | Índice | Para qué |
 |---|---|
 | `ux_delivery_idempotency` (único) sobre `idempotency_key` | Garantiza un solo envío por evento |
-| `ix_delivery_pending` parcial sobre `next_attempt_at WHERE status='PENDING'` | Consulta del worker sin recorrer la tabla histórica |
+| `ix_delivery_due` parcial sobre `next_attempt_at WHERE status IN ('PENDING','FAILED')` | Consulta del worker sin recorrer la tabla histórica. `FAILED` sigue en la cola hasta que vence el reintento |
 | `ix_delivery_audit` sobre `(company_id, recipient_id, requested_at DESC)` | Auditoría y UI de historial, siempre con la empresa en el alcance |
 | `ix_delivery_archivable` parcial sobre `requested_at WHERE status IN ('SENT','DISCARDED','SUPPRESSED')` | Job de archivado |
 

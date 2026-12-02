@@ -29,11 +29,14 @@ La app corre en varias instancias EC2. El worker **siempre** toma trabajo así:
 
 ```sql
 SELECT * FROM notification_delivery
-WHERE status = 'PENDING' AND next_attempt_at <= now()
+WHERE status IN ('PENDING', 'FAILED') AND next_attempt_at <= now()
 ORDER BY next_attempt_at
 LIMIT :batch
 FOR UPDATE SKIP LOCKED;
 ```
+
+`FAILED` sigue en la cola: es un reintento que espera `next_attempt_at`. El índice
+parcial cubre los dos estados.
 
 Sin `SKIP LOCKED` dos instancias procesan la misma fila y el usuario recibe dos correos.
 

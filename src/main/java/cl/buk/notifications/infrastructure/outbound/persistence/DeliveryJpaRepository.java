@@ -12,7 +12,7 @@ interface DeliveryJpaRepository extends JpaRepository<DeliveryEntity, UUID> {
 
     @Query(value = """
             SELECT * FROM notification_delivery
-            WHERE status = 'PENDING' AND next_attempt_at <= :now
+            WHERE status IN ('PENDING', 'FAILED') AND next_attempt_at <= :now
             ORDER BY next_attempt_at
             LIMIT :batchSize
             FOR UPDATE SKIP LOCKED

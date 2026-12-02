@@ -32,7 +32,7 @@ try {
 ```java
 @Query(value = """
         SELECT * FROM notification_delivery
-        WHERE status = 'PENDING' AND next_attempt_at <= :now
+        WHERE status IN ('PENDING', 'FAILED') AND next_attempt_at <= :now
         ORDER BY next_attempt_at
         LIMIT :batchSize
         FOR UPDATE SKIP LOCKED
@@ -47,9 +47,9 @@ EC2 bloquean la misma fila y el throughput cae a una instancia; peor aún, con
 Índice que la sostiene:
 
 ```sql
--- Índice parcial: la tabla crece a millones de filas pero solo las PENDING se consultan
-CREATE INDEX ix_delivery_pending ON notification_delivery (next_attempt_at)
-    WHERE status = 'PENDING';
+-- Índice parcial: la cola es PENDING y FAILED (reintento). El histórico no entra.
+CREATE INDEX ix_delivery_due ON notification_delivery (next_attempt_at)
+    WHERE status IN ('PENDING', 'FAILED');
 ```
 
 ## Cupo diario atómico

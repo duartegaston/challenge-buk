@@ -39,6 +39,11 @@ notifications:
     CELEBRATION:
       NORMAL:
         - EMAIL
+  # Cada instancia hace poll. El techo de salida es batch-size / poll-interval.
+  worker:
+    enabled: true
+    batch-size: 50
+    poll-interval: 1s
   # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
   email:
     provider: fake

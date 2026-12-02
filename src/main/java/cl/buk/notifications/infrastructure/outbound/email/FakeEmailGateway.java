@@ -25,6 +25,10 @@ public class FakeEmailGateway implements EmailGateway {
     private final List<EmailMessage> sent = new CopyOnWriteArrayList<>();
     private final Queue<String> upcomingFailures = new ConcurrentLinkedQueue<>();
 
+    public void clearInjectedFailures() {
+        upcomingFailures.clear();
+    }
+
     public void failNext(String error) {
         if (error == null || error.isBlank()) {
             throw new IllegalArgumentException(FAILURE_REQUIRED);

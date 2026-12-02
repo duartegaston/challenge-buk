@@ -36,7 +36,7 @@ class DeliveryPersistenceTest extends PostgresIntegrationTest {
 
     private static final String[] DELIVERY_INDEXES = {
             "ux_delivery_idempotency",
-            "ix_delivery_pending",
+            "ix_delivery_due",
             "ix_delivery_audit",
             "ix_delivery_archivable"
     };

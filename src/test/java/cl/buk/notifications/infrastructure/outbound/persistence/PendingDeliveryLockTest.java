@@ -110,6 +110,19 @@ class PendingDeliveryLockTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("una fila FAILED con el reintento vencido vuelve a la cola")
+    void locksAFailedDeliveryWhoseRetryIsDue() {
+        Delivery due = register("retry-due", DeliveryStatus.FAILED, NOW.minusSeconds(5));
+        Delivery waiting = register("retry-waiting", DeliveryStatus.FAILED, NOW.plusSeconds(60));
+
+        List<Delivery> locked = new TransactionTemplate(transactions)
+                .execute(status -> deliveries.lockPending(NOW, 10));
+
+        assertThat(locked).extracting(delivery -> delivery.id()).containsExactly(due.id());
+        assertThat(locked).extracting(delivery -> delivery.id()).doesNotContain(waiting.id());
+    }
+
+    @Test
     @DisplayName("sin transacción no hay lock que sostener")
     void refusesToLockOutsideATransaction() {
         assertThatThrownBy(() -> deliveries.lockPending(NOW, 1))

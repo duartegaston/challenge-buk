@@ -75,7 +75,7 @@ Al terminar: la parte 1 está completa y demostrable por test.
 
 | # | Commit | Qué entra |
 |---|---|---|
-| 19 | `feat(antispam): add daily quota policy with critical bypass` | `V3__notification_daily_counter.sql`, puerto `QuotaCounter` con upsert atómico, `AntiSpamPolicy`, día calculado en la zona de la empresa, estado `SUPPRESSED` con motivo + tests: cupo agotado suprime, `CRITICAL` pasa igual, el cupo no se consume si se suprime, el corte respeta la zona |
+| 19 | `feat(antispam): add daily quota policy with critical bypass` | `V4__notification_daily_counter.sql`, puerto `QuotaCounter` con upsert atómico, `AntiSpamPolicy`, día calculado en la zona de la empresa, estado `SUPPRESSED` con motivo + tests: cupo agotado suprime, `CRITICAL` pasa igual, el cupo no se consume si se suprime, el corte respeta la zona |
 | 20 | `feat(api): expose dispatch and audit endpoints` | `POST /api/v1/notifications/birthday` para la demo, `SearchDeliveryHistory` y `GET /api/v1/notifications` con filtros y paginación por proyección, `ProblemDetail` para errores + tests de controller |
 
 ## Fase 7 - Historial y archivado (parte 2)
@@ -84,7 +84,7 @@ Al terminar: la parte 1 está completa y demostrable por test.
 |---|---|---|
 | 21 | `feat(ui): add delivery history page with filters` | Controller Thymeleaf y vista con filtros por destinatario, código, canal, estado y rango de fechas, siempre con `company_id` en el alcance |
 | 22 | `feat(ui): add fake provider outbox page` | Bandeja de salida que muestra los correos renderizados que salieron por el gateway falso, con un botón para inyectar fallos en la demo |
-| 23 | `feat(persistence): archive terminal deliveries` | `V4__notification_delivery_archive.sql`, `ArchiveTerminalDeliveries` como job programado y lectura de historial sobre las dos tablas + tests |
+| 23 | `feat(persistence): archive terminal deliveries` | `V5__notification_delivery_archive.sql`, `ArchiveTerminalDeliveries` como job programado y lectura de historial sobre las dos tablas + tests |
 
 ## Fase 8 - Entrega
 
