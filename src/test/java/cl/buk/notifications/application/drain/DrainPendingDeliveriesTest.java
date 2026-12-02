@@ -16,7 +16,10 @@ import cl.buk.notifications.domain.delivery.Delivery;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
+import cl.buk.notifications.domain.delivery.FailureKind;
 import cl.buk.notifications.domain.delivery.NewDelivery;
+import cl.buk.notifications.domain.policy.FailureClassifier;
+import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import cl.buk.notifications.infrastructure.outbound.email.FakeEmailGateway;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -34,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,7 +46,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DrainPendingDeliveriesTest {
 
     private static final Instant NOW = Instant.parse("2026-12-02T15:00:00Z");
-    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final UUID COMPANY = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final RecipientId CAMILA_ID =
             RecipientId.of(UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001"));
@@ -51,12 +55,22 @@ class DrainPendingDeliveriesTest {
     private static final String BODY = "Hola Camila";
     private static final String PAYLOAD = "{\"celebrationDate\":\"2026-12-02\"}";
     private static final String PROVIDER_DOWN = "provider down";
+    private static final String INVALID_MAILBOX = "invalid mailbox";
+    private static final String SLOW_DOWN = "slow down";
+    private static final Duration INITIAL_DELAY = Duration.ofMinutes(1);
+    private static final Duration MAX_DELAY = Duration.ofMinutes(5);
+    private static final Duration RETRY_AFTER = Duration.ofSeconds(30);
+    private static final int MAX_ATTEMPTS = 5;
+    private static final int TWO_ATTEMPTS = 2;
+    private static final int BAD_REQUEST = 400;
+    private static final int TOO_MANY_REQUESTS = 429;
     private static final int ONE = 1;
     private static final int TEN = 10;
 
     private final BirthNotification birthday = new BirthNotification();
     private final InMemoryDeliveryRepository deliveries = new InMemoryDeliveryRepository();
     private final FakeEmailGateway gateway = new FakeEmailGateway();
+    private final AdjustableClock clock = new AdjustableClock(NOW);
 
     @Test
     @DisplayName("un envío aceptado queda SENT con el id del proveedor")
@@ -90,11 +104,13 @@ class DrainPendingDeliveriesTest {
             assertThat(delivery.status()).isEqualTo(DeliveryStatus.FAILED);
             assertThat(delivery.attempts()).isEqualTo(ONE);
             assertThat(delivery.lastError()).isEqualTo(PROVIDER_DOWN);
-            assertThat(delivery.nextAttemptAt()).isEqualTo(NOW);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.TRANSIENT);
+            assertThat(delivery.nextAttemptAt()).isEqualTo(NOW.plus(INITIAL_DELAY));
             assertThat(delivery.sentAt()).isNull();
         });
         assertThat(gateway.sentMessages()).isEmpty();
 
+        clock.advance(INITIAL_DELAY);
         drain.drainOnce();
 
         assertThat(deliveries.findById(pending.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.SENT);
@@ -116,22 +132,102 @@ class DrainPendingDeliveriesTest {
         assertThat(gateway.sentMessages()).hasSize(ONE);
     }
 
+    @Test
+    @DisplayName("un error permanente queda DISCARDED y no se reintenta")
+    void discardsAPermanentProviderFailureWithoutRetrying() {
+        Delivery pending = register("permanent");
+        gateway.failNext(INVALID_MAILBOX, BAD_REQUEST, null);
+        DrainPendingDeliveries drain = drain(TEN);
+
+        drain.drainOnce();
+        clock.advance(MAX_DELAY);
+        drain.drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.PERMANENT);
+            assertThat(delivery.attempts()).isEqualTo(ONE);
+            assertThat(delivery.lastError()).isEqualTo(INVALID_MAILBOX);
+            assertThat(delivery.nextAttemptAt()).isNull();
+        });
+        assertThat(gateway.sentMessages()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("un rate limit espera el Retry-After del proveedor")
+    void waitsForTheProviderRetryAfterWhenRateLimited() {
+        Delivery pending = register("limited");
+        gateway.failNext(SLOW_DOWN, TOO_MANY_REQUESTS, RETRY_AFTER);
+
+        drain(TEN).drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.RATE_LIMITED);
+            assertThat(delivery.nextAttemptAt()).isEqualTo(NOW.plus(RETRY_AFTER));
+        });
+    }
+
+    @Test
+    @DisplayName("agotados los intentos, el fallo transitorio se descarta")
+    void discardsATransientFailureOnceAttemptsAreExhausted() {
+        Delivery pending = register("exhausted");
+        DrainPendingDeliveries drain = drain(TEN, TWO_ATTEMPTS);
+        gateway.failNext(PROVIDER_DOWN);
+
+        drain.drainOnce();
+        clock.advance(INITIAL_DELAY);
+        gateway.failNext(PROVIDER_DOWN);
+        drain.drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.TRANSIENT);
+            assertThat(delivery.attempts()).isEqualTo(TWO_ATTEMPTS);
+        });
+        assertThat(gateway.sentMessages()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("una fila que no se puede renderizar se descarta sin llamar al proveedor")
+    void discardsADeliveryThatCannotBeRendered() {
+        Delivery pending = register("unknown", NotificationCode.of("employee.unknown"));
+
+        drain(TEN).drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.PERMANENT);
+        });
+        assertThat(gateway.sentMessages()).isEmpty();
+    }
+
     private DrainPendingDeliveries drain(int batchSize) {
+        return drain(batchSize, MAX_ATTEMPTS);
+    }
+
+    private DrainPendingDeliveries drain(int batchSize, int maxAttempts) {
         return new DrainPendingDeliveries(
                 deliveries,
                 id -> Optional.of(new Recipient(id, COMPANY, CAMILA_NAME, CAMILA_EMAIL, ZoneId.of("America/Santiago"))),
                 List.of(birthday),
                 List.of(new FixedEmailRenderer()),
                 gateway,
+                new FailureClassifier(),
+                new RetryPolicy(INITIAL_DELAY, MAX_DELAY, 0, maxAttempts, new Random(1)),
                 json(),
-                CLOCK,
+                clock,
                 batchSize);
     }
 
     private Delivery register(String key) {
+        return register(key, BirthNotification.CODE);
+    }
+
+    private Delivery register(String key, NotificationCode code) {
         DeliveryOutcome outcome = deliveries.register(new NewDelivery(
                 COMPANY,
-                BirthNotification.CODE,
+                code,
                 NotificationCategory.CELEBRATION,
                 Urgency.NORMAL,
                 CAMILA_ID,
@@ -151,6 +247,34 @@ class DrainPendingDeliveriesTest {
         return new ObjectMapper()
                 .registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    }
+
+    private static final class AdjustableClock extends Clock {
+
+        private Instant instant;
+
+        private AdjustableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        private void advance(Duration duration) {
+            instant = instant.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
     }
 
     private static final class FixedEmailRenderer implements ChannelRenderer {

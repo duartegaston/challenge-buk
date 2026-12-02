@@ -44,6 +44,11 @@ notifications:
     enabled: true
     batch-size: 50
     poll-interval: 1s
+    max-attempts: 5
+  retry:
+    initial-delay: 1s
+    max-delay: 5m
+    jitter: 0.2
   # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
   email:
     provider: fake

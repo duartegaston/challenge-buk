@@ -8,6 +8,8 @@ import cl.buk.notifications.domain.channel.ChannelRenderer;
 import cl.buk.notifications.domain.channel.email.EmailContentRegistry;
 import cl.buk.notifications.domain.channel.email.EmailContentRenderer;
 import cl.buk.notifications.domain.channel.email.EmailRenderer;
+import cl.buk.notifications.domain.policy.FailureClassifier;
+import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.policy.RoutingPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import cl.buk.notifications.domain.port.EmailGateway;
@@ -21,6 +23,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -59,12 +62,30 @@ class NotificationConfiguration {
     }
 
     @Bean
+    FailureClassifier failureClassifier() {
+        return new FailureClassifier();
+    }
+
+    @Bean
+    RetryPolicy retryPolicy(NotificationProperties properties) {
+        NotificationProperties.Retry retry = properties.retry();
+        return new RetryPolicy(
+                retry.initialDelay(),
+                retry.maxDelay(),
+                retry.jitter(),
+                properties.worker().maxAttempts(),
+                new Random());
+    }
+
+    @Bean
     DrainPendingDeliveries drainPendingDeliveries(
             DeliveryRepository deliveries,
             RecipientResolver recipients,
             List<NotificationDefinition> definitions,
             List<ChannelRenderer> renderers,
             EmailGateway gateway,
+            FailureClassifier failures,
+            RetryPolicy retries,
             ObjectMapper json,
             Clock clock,
             NotificationProperties properties) {
@@ -74,6 +95,8 @@ class NotificationConfiguration {
                 definitions,
                 renderers,
                 gateway,
+                failures,
+                retries,
                 json,
                 clock,
                 properties.worker().batchSize());

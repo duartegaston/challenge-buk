@@ -9,6 +9,7 @@ import cl.buk.notifications.domain.channel.email.EmailMessage;
 import cl.buk.notifications.domain.delivery.Delivery;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
+import cl.buk.notifications.domain.delivery.FailureKind;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import cl.buk.notifications.infrastructure.outbound.email.FakeEmailGateway;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -85,9 +87,14 @@ class DrainPendingDeliveriesPersistenceTest extends PostgresIntegrationTest {
 
         Delivery failed = deliveries.findById(pending.id()).orElseThrow();
         assertThat(failed.status()).isEqualTo(DeliveryStatus.FAILED);
+        assertThat(failed.failureKind()).isEqualTo(FailureKind.TRANSIENT);
         assertThat(failed.attempts()).isEqualTo(1);
         assertThat(failed.lastError()).isEqualTo(PROVIDER_DOWN);
 
+        jdbc.update(
+                "UPDATE notification_delivery SET next_attempt_at = ? WHERE id = ?",
+                Timestamp.from(DUE),
+                pending.id().value());
         drain.drainOnce();
 
         assertThat(deliveries.findById(pending.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.SENT);

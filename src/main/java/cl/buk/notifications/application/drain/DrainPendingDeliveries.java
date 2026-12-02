@@ -10,6 +10,9 @@ import cl.buk.notifications.domain.channel.RenderedMessage;
 import cl.buk.notifications.domain.channel.email.EmailMessage;
 import cl.buk.notifications.domain.channel.email.GatewayResult;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.FailureKind;
+import cl.buk.notifications.domain.policy.FailureClassifier;
+import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import cl.buk.notifications.domain.port.EmailGateway;
 import cl.buk.notifications.domain.port.RecipientResolver;
@@ -24,6 +27,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Saca un lote del outbox y lo entrega. La transacción del lote es el lock:
@@ -46,6 +50,8 @@ public class DrainPendingDeliveries {
     private final Map<NotificationCode, NotificationDefinition> definitions;
     private final Map<Channel, ChannelRenderer> renderers;
     private final EmailGateway gateway;
+    private final FailureClassifier failures;
+    private final RetryPolicy retries;
     private final ObjectMapper json;
     private final Clock clock;
     private final int batchSize;
@@ -56,6 +62,8 @@ public class DrainPendingDeliveries {
             List<NotificationDefinition> definitions,
             List<ChannelRenderer> renderers,
             EmailGateway gateway,
+            FailureClassifier failures,
+            RetryPolicy retries,
             ObjectMapper json,
             Clock clock,
             int batchSize) {
@@ -67,6 +75,8 @@ public class DrainPendingDeliveries {
         this.definitions = indexDefinitions(definitions);
         this.renderers = indexRenderers(renderers);
         this.gateway = gateway;
+        this.failures = failures;
+        this.retries = retries;
         this.json = json;
         this.clock = clock;
         this.batchSize = batchSize;
@@ -88,15 +98,25 @@ public class DrainPendingDeliveries {
             switch (gateway.send(message)) {
                 case GatewayResult.Success success ->
                         deliveries.update(delivery.sent(success.providerMessageId(), now));
-                case GatewayResult.Failure failure -> {
-                    log.warn("delivery {} was not sent", delivery.id().value());
-                    deliveries.update(delivery.failed(failure.error(), now));
-                }
+                case GatewayResult.Failure failure -> recordFailure(delivery, failure, now);
             }
+        } catch (DeliveryNotRenderableException exception) {
+            log.warn("delivery {} was discarded", delivery.id().value());
+            deliveries.update(delivery.discarded(FailureKind.PERMANENT, errorOf(exception)));
         } catch (RuntimeException exception) {
-            log.warn("delivery {} was not sent ({})", delivery.id().value(), exception.getClass().getSimpleName());
-            deliveries.update(delivery.failed(errorOf(exception), now));
+            recordFailure(delivery, GatewayResult.failure(errorOf(exception)), now);
         }
+    }
+
+    private void recordFailure(Delivery delivery, GatewayResult.Failure failure, Instant now) {
+        FailureKind kind = failures.classify(failure);
+        int attempts = delivery.attempts() + 1;
+        Optional<Instant> next = retries.nextAttempt(now, attempts, kind, failure.retryAfter());
+        Delivery updated = next
+                .map(when -> delivery.failed(kind, failure.error(), when))
+                .orElseGet(() -> delivery.discarded(kind, failure.error()));
+        log.warn("delivery {} was not sent ({})", delivery.id().value(), kind);
+        deliveries.update(updated);
     }
 
     private EmailMessage render(Delivery delivery) {
