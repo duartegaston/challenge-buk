@@ -85,6 +85,6 @@ abstract class PostgresIntegrationTest {
 
 ## Cobertura
 
-JaCoCo con umbral de línea del 80% sobre `catalog`, `dispatch`, `channel` y `worker`,
+JaCoCo con umbral de línea del 80% sobre `domain` y `application`,
 atado a `verify`. El porcentaje es un piso, no el objetivo: el objetivo es que los
 casos borde de `.cursor/rules/testing-tdd.mdc` estén cubiertos.

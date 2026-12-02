@@ -51,6 +51,6 @@ void allowsCriticalNotificationsEvenWhenTheDailyQuotaIsExhausted()
 
 ## Cobertura
 
-JaCoCo con umbral de línea del 80% sobre `catalog`, `dispatch`, `channel` y `worker`.
-Los paquetes `web` y `infrastructure` quedan excluidos del umbral: ahí el valor está
+JaCoCo con umbral de línea del 80% sobre `domain` y `application`.
+El paquete `infrastructure` queda excluido del umbral: ahí el valor está
 en un par de tests de integración, no en el porcentaje.

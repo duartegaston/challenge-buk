@@ -14,16 +14,31 @@ sin explicar qué hacen.
 
 ## El documento de solución (máximo 5 páginas)
 
-`docs/solucion.md` sigue este orden y no se pasa de 5 páginas:
+La entrega escrita sigue la Plantilla Técnica 2.0. `docs/solucion.md` es la fuente
+en el repo; la copia que se exporta a PDF es el Google Doc indicado en `docs/PLAN.md`.
+Gaston exporta el PDF al cierre. No se versiona el PDF.
 
-1. Supuestos (qué dimos por sentado que el enunciado no dice)
-2. Requisitos que resolvemos y los dolores del enunciado que atacan
-3. Solución propuesta (flujo end-to-end en prosa)
-4. Decisiones y trade-offs: cada una con las alternativas evaluadas y por qué se descartaron
-5. Riesgos y qué dejamos afuera a propósito
-6. Anexo: diagramas
+Tope duro: 1 + 3 + 1 páginas. Lo que no entra va a `docs/SPEC.md`.
 
-Todo lo que no entra en 5 páginas va al anexo o a `docs/SPEC.md`.
+1. **Requisitos** (1 página). Resultados verificables, cada uno con un criterio
+   para saber cuándo está cumplido. Los supuestos del enunciado entran acá solo
+   si hacen falta para leer el requisito. Cierra con la pregunta al revisor de
+   la plantilla.
+2. **Solución propuesta** (3 páginas), en este orden:
+   - Descripción del flujo de punta a punta, en prosa.
+   - Diagrama de arquitectura de software.
+   - Diagrama de infraestructura.
+   - Limitaciones, con pros y contras. Acá van las decisiones que un revisor
+     necesita: qué elegimos, qué alternativas había y qué costo aceptamos, y qué
+     dejamos afuera a propósito.
+   - Tabla de especificaciones: cada requisito de la sección 1 y cómo se satisface.
+   - Cierra con la pregunta al revisor de la plantilla.
+3. **Riesgos** (1 página). Por cada riesgo: qué puede afectar el éxito, la
+   mitigación y el costo-beneficio de asumirla. Cierra con la pregunta al
+   revisor de la plantilla.
+
+En el índice de la plantilla la sección de riesgos está numerada otra vez como
+"2". En el documento va como sección 3.
 
 ## Regla de oro de las decisiones
 
@@ -33,10 +48,15 @@ está mal explicada.
 
 ## Diagramas
 
-Mermaid embebido en Markdown, no imágenes. Mínimo dos:
+En `docs/solucion.md`, Mermaid embebido, no imágenes. En el Google Doc de entrega
+se pegan como imagen exportada: Docs no renderiza Mermaid. Mínimo dos:
 
-- Arquitectura general: quién llama a quién, dónde está el borde del proceso.
-- Modelo de datos: tablas, claves e índices relevantes (`erDiagram`).
+- Arquitectura de software: quién llama a quién, dónde está el borde del proceso.
+- Infraestructura: qué corre dónde (proceso, Postgres, proveedor de correo).
+  La plantilla lo pide dentro de las 3 páginas de solución.
+
+El modelo de datos (`erDiagram`) vive en `docs/SPEC.md`. Entra al documento solo
+si queda lugar dentro de esas 3 páginas.
 
 Un diagrama de secuencia del flujo `send()` → outbox → worker → SendGrid suma mucho
 y conviene tenerlo. Cada diagrama lleva una o dos frases que expliquen qué mirar.

@@ -34,6 +34,29 @@ List<List<Recipient>> batches = partition(recipients, SENDGRID_MAX_RECIPIENTS);
   concatenación, y nunca datos personales completos en el mensaje.
 - No usar emojis en el codigo ni en comentarios.
 
+## Strings
+
+Un literal que significa algo del dominio o que se repite es una constante
+`private static final`, con nombre que diga qué es. Vale para código de producción
+y para tests.
+
+- Códigos de notificación, mensajes de error, fechas de un caso, UUID de fixtures
+  y cualquier literal usado más de una vez en la clase.
+- En el test, si el valor ya existe como constante de producción, usá esa.
+  No copies el literal al test.
+- Un mensaje que aparece una sola vez, pegado a la aserción que lo verifica,
+  puede quedar inline: extraerlo esconde el texto que el test está mirando.
+
+```java
+// ❌ el mismo código, la misma persona y el mismo día escritos tres veces
+assertThat(key.value()).contains("employee.birthday", ana.toString(), "2026-12-02");
+assertThat(other.value()).contains("employee.birthday", ana.toString(), "2026-12-02");
+
+// ✅
+private static final NotificationCode BIRTHDAY = NotificationCode.of("employee.birthday");
+private static final String CELEBRATION_DAY = "2026-12-02";
+```
+
 ## SOLID aplicado a este proyecto
 
 - **S**: una definición de notificación describe *qué pasó*; nunca renderiza ni envía.

@@ -79,7 +79,7 @@ en la vista. Y siempre con `company_id` en el `WHERE`:
 
 ```java
 @Query("""
-        SELECT new cl.buk.notifications.audit.DeliveryRow(d.id, d.notificationCode, d.recipientEmail,
+        SELECT new cl.buk.notifications.application.history.DeliveryRow(d.id, d.notificationCode, d.recipientEmail,
                                                           d.channel, d.status, d.requestedAt, d.sentAt)
         FROM DeliveryEntity d
         WHERE d.companyId = :companyId AND (:code IS NULL OR d.notificationCode = :code)

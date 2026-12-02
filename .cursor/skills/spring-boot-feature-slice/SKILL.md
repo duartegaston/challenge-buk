@@ -72,6 +72,9 @@ dentro, para que un fallo de SendGrid no revierta el lote entero.
 
 ## Gateways intercambiables
 
+Viven en `infrastructure/outbound/email` e implementan el puerto `EmailGateway` de
+`domain/port`.
+
 ```java
 @Component
 @ConditionalOnProperty(name = "notifications.email.provider", havingValue = "sendgrid")
@@ -89,6 +92,7 @@ timeouts explícitos; no agregues el SDK de SendGrid solo para un POST.
 
 ## Web
 
-- REST en `web/api` devolviendo `record` como DTO, nunca entidades JPA.
+- REST en `infrastructure/inbound/api` devolviendo `record` como DTO, nunca entidades JPA.
 - Errores con `@RestControllerAdvice` y `ProblemDetail` (RFC 7807), que ya viene en Boot 3.
-- Vista de historial en `web/ui` con `@Controller` + Thymeleaf, paginada con `Pageable`.
+- Vista de historial en `infrastructure/inbound/ui` con `@Controller` + Thymeleaf, paginada con `Pageable`.
+- El controller llama al caso de uso en `application`. No contiene la regla de envío.

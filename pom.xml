@@ -98,7 +98,6 @@
                          esta en un par de tests de integracion, no en el porcentaje -->
                     <excludes>
                         <exclude>cl/buk/notifications/NotificationsApplication.class</exclude>
-                        <exclude>cl/buk/notifications/web/**</exclude>
                         <exclude>cl/buk/notifications/infrastructure/**</exclude>
                     </excludes>
                 </configuration>

@@ -1,45 +1,60 @@
 ---
-description: Bordes de la arquitectura hexagonal pragmatica y reglas de dependencia entre paquetes
+description: Bordes de la arquitectura hexagonal y reglas de dependencia entre paquetes
 globs: src/main/java/**/*.java
 alwaysApply: false
 ---
 
 # Bordes de la arquitectura
 
-Hexagonal pragmática en **un solo módulo Maven**, organizada por feature.
+Hexagonal en **un solo módulo Maven**, con tres capas: `domain`, `application`,
+`infrastructure`.
 
 ```
 cl.buk.notifications
-├─ catalog/        definiciones de notificación (parte 1.1) - dominio puro
-├─ dispatch/       SendNotification, políticas y puertos (parte 1.2)
-├─ channel/        contrato de canal + renderers de contenido
-├─ worker/         DrainPendingDeliveries, clasificación de fallos y breaker
-├─ audit/          SearchDeliveryHistory, ArchiveTerminalDeliveries
-├─ infrastructure/ adapters: JPA, SendGrid, configuración
-└─ web/            controllers REST y vistas Thymeleaf
+├─ domain/                  sin Spring ni JPA
+│  ├─ catalog/              definiciones (parte 1.1)
+│  ├─ channel/              contrato de canal, sin proveedor
+│  ├─ policy/               routing, anti-spam, reintentos, breaker
+│  └─ port/                 DeliveryRepository, RecipientResolver, QuotaCounter, EmailGateway
+├─ application/             un paquete por caso de uso
+│  ├─ send/                 SendNotification
+│  ├─ drain/                DrainPendingDeliveries
+│  ├─ history/              SearchDeliveryHistory
+│  └─ archive/              ArchiveTerminalDeliveries
+└─ infrastructure/
+   ├─ inbound/api           REST
+   ├─ inbound/ui            Thymeleaf
+   ├─ outbound/persistence  JPA
+   ├─ outbound/email        gateways y contenido Thymeleaf
+   └─ config/               properties y validación de arranque
 ```
 
-Los casos de uso van nombrados como tales dentro de su feature (`SendNotification`,
-`DrainPendingDeliveries`, `SearchDeliveryHistory`, `ArchiveTerminalDeliveries`), no en
-una capa `application` aparte: así el paquete sigue ordenado por feature y los cuatro
-nombres cuentan todo lo que el sistema hace.
+Los casos de uso siguen nombrados por lo que hacen. Viven en `application/<caso>`,
+el puerto en `domain/port` y el adapter en `infrastructure/outbound`.
+
+No hay repositorio de command y otro de query: la misma fila es cola, idempotencia
+y auditoría. La infraestructura no se anida por caso de uso porque `send`, `drain`
+y `history` comparten esa tabla.
 
 ## Reglas de dependencia (no negociables)
 
-- `catalog` **no importa nada** de Spring, JPA, `channel`, `dispatch` ni `infrastructure`.
-  Es el requisito del enunciado: agregar un canal no debe tocar la definición.
-- `dispatch` define sus puertos como interfaces propias y depende solo de `catalog`,
-  `channel` y esos puertos. No importa `infrastructure` ni `web`.
-- `infrastructure` y `web` pueden importar hacia adentro; nunca al revés.
-- Las entidades JPA viven en `infrastructure/persistence` y no cruzan el borde:
+- `domain` **no importa** Spring, JPA, `application` ni `infrastructure`.
+- `domain/catalog` **no importa** `domain/channel`. Agregar un canal no toca la definición.
+- `application` importa `domain` y no importa `infrastructure`.
+- `infrastructure` importa hacia adentro; nunca al revés.
+- Las entidades JPA viven en `infrastructure/outbound/persistence` y no cruzan el borde:
   los adapters traducen a objetos de dominio.
+- El contenido Thymeleaf vive en `infrastructure/outbound/email`. El contrato
+  `EmailContentRenderer` vive en `domain/channel`.
 
 ## Cuándo crear un puerto
 
 Solo si cruza hacia afuera del proceso o hacia un detalle reemplazable:
-`EmailGateway`, `DeliveryRepository`, `RecipientResolver`, `Clock`.
+`EmailGateway`, `DeliveryRepository`, `RecipientResolver`, `Clock`. El puerto vive
+en `domain/port`.
 
-No crees puertos para lógica interna (`QuotaPolicy` es una clase de dominio, no un puerto).
+No crees puertos para lógica interna (`RoutingPolicy` y `AntiSpamPolicy` son clases
+de `domain/policy`, no puertos).
 
 ## Fail fast al arrancar
 
