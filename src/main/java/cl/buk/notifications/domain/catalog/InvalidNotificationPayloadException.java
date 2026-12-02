@@ -1,4 +1,4 @@
-package cl.buk.notifications.catalog;
+package cl.buk.notifications.domain.catalog;
 
 /**
  * El payload no coincide con el tipo que declara la definición.

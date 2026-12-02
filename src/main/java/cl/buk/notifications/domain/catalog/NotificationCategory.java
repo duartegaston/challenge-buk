@@ -1,4 +1,4 @@
-package cl.buk.notifications.catalog;
+package cl.buk.notifications.domain.catalog;
 
 /**
  * Agrupa notificaciones para el routing. Una definición declara su categoría;

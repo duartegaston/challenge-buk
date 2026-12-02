@@ -1,4 +1,4 @@
-package cl.buk.notifications.catalog;
+package cl.buk.notifications.domain.catalog;
 
 import java.util.UUID;
 

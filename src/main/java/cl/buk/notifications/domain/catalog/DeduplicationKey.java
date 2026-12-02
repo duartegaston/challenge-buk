@@ -1,4 +1,4 @@
-package cl.buk.notifications.catalog;
+package cl.buk.notifications.domain.catalog;
 
 /**
  * Qué hace único a un envío. La definición elige el discriminador de negocio;

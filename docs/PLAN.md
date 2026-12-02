@@ -17,7 +17,7 @@ decisiones están en [SPEC.md](SPEC.md).
 | 5 | `feature/worker` | El correo sale, con reintentos y breaker |
 | 6 | `feature/antispam` | Parte 2: cupo diario y API de auditoría |
 | 7 | `feature/history-ui` | Parte 2: interfaz de historial y bandeja de salida |
-| 8 | `feature/docs` | Documento de 5 páginas, diagramas y cierre de cobertura |
+| 8 | `feature/docs` | Documento de la Plantilla Técnica (5 páginas), diagramas y cierre de cobertura |
 | 9 | `feature/digest` | Opcional, solo si sobra tiempo |
 
 ---
@@ -34,13 +34,13 @@ Al terminar: `docker compose up` + `./mvnw spring-boot:run` y `/actuator/health`
 
 ## Fase 2 - Catálogo (parte 1.1)
 
-Dominio puro, sin Spring ni JPA. Es la capa que no se toca cuando aparece un canal nuevo.
+Dominio puro, sin Spring ni JPA, en `domain/catalog`. Es la capa que no se toca cuando aparece un canal nuevo. El resto del corte (`application`, `domain/port`, `infrastructure/inbound`, `infrastructure/outbound`) está en [SPEC.md](SPEC.md) y se va llenando desde la fase 3.
 
 | # | Commit | Qué entra |
 |---|---|---|
 | 4 | `feat(catalog): add notification definition contract and value objects` | `NotificationDefinition`, `AbstractNotification`, `NotificationPayload`, `NotificationCode`, `NotificationCategory`, `Urgency`, `DeduplicationKey`, `RecipientId` + tests de invariantes y de validación del tipo de payload |
 | 5 | `feat(catalog): add birthday notification definition` | `BirthNotification`, `BirthdayPayload` + tests: clave de deduplicación estable por día, payload inválido rechazado |
-| 6 | `test(catalog): forbid framework dependencies in the domain` | Test de arquitectura que falla si `catalog` importa Spring, JPA, `channel` o `dispatch` |
+| 6 | `test(catalog): forbid framework dependencies in the domain` | Test de arquitectura que falla si `domain` importa Spring, JPA, `application` o `infrastructure`, y si `domain/catalog` importa `domain/channel` |
 
 ## Fase 3 - Outbox
 
@@ -92,7 +92,15 @@ Al terminar: la parte 1 está completa y demostrable por test.
 |---|---|---|
 | 24 | `test: cover edge cases and enforce coverage threshold` | Repaso de los casos borde de `.cursor/rules/testing-tdd.mdc` y umbral de JaCoCo activo |
 | 25 | `docs: add architecture, sequence and data model diagrams` | Diagramas Mermaid finales |
-| 26 | `docs: add solution document and demo script` | `docs/solucion.md` (5 páginas) y guion de demo con los comandos exactos |
+| 26 | `docs: add solution document and demo script` | `docs/solucion.md` según la Plantilla Técnica (5 páginas) y guion de demo con los comandos exactos |
+
+## Documento de entrega
+
+La entrega escrita es la [Plantilla Técnica 2.0](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit): 1 página de requisitos, 3 de solución (descripción, arquitectura, infraestructura, limitaciones y la tabla requisito → cómo se satisface) y 1 de riesgos. El índice de la plantilla numera riesgos otra vez como "2"; en el documento va como sección 3.
+
+- La fuente que se itera con el código es `docs/solucion.md`.
+- La copia de entrega es el Google Doc de arriba, en la raíz de Drive. Se llena en la fase 8 a partir de ese markdown. Los diagramas van como imagen, porque Docs no renderiza Mermaid.
+- Al cierre, Gaston exporta ese Doc a PDF. El PDF no se versiona en el repo.
 
 ## Fase 9 - Opcional
 

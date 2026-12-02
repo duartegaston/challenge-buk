@@ -1,7 +1,7 @@
-package cl.buk.notifications.catalog.birthday;
+package cl.buk.notifications.domain.catalog.birthday;
 
-import cl.buk.notifications.catalog.InvalidNotificationPayloadException;
-import cl.buk.notifications.catalog.NotificationPayload;
+import cl.buk.notifications.domain.catalog.InvalidNotificationPayloadException;
+import cl.buk.notifications.domain.catalog.NotificationPayload;
 
 import java.time.LocalDate;
 

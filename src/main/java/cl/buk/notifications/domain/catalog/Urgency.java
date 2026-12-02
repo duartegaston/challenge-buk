@@ -1,4 +1,4 @@
-package cl.buk.notifications.catalog;
+package cl.buk.notifications.domain.catalog;
 
 /**
  * La urgencia la declara la definición, no el caller.

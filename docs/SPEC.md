@@ -2,7 +2,9 @@
 
 Contexto técnico completo del challenge. Es la fuente de verdad del proyecto: toda
 decisión vive acá con sus alternativas y su costo. El documento de entrega
-(`docs/solucion.md`, máximo 5 páginas) se escribe a partir de este archivo.
+(`docs/solucion.md`, máximo 5 páginas, con la estructura de la Plantilla Técnica
+2.0) se escribe a partir de este archivo. La copia que se exporta a PDF está en
+[Google Docs](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit).
 
 ---
 
@@ -76,7 +78,8 @@ resuelve:
 
 ## 4. Arquitectura
 
-Hexagonal pragmática, un solo módulo Maven, organizada por feature.
+Hexagonal en un solo módulo Maven, con las tres capas a la vista: `domain`,
+`application` e `infrastructure`.
 
 ```mermaid
 flowchart TB
@@ -84,12 +87,12 @@ flowchart TB
         direction TB
         Teams["Módulos de los equipos<br/>(nómina, encuestas, beneficios)"]
         subgraph Hub["Central de notificaciones"]
-            Catalog["catalog<br/>definiciones (1.1)<br/>dominio puro"]
-            Dispatch["dispatch<br/>SendNotification + políticas (1.2)"]
-            Channel["channel<br/>renderers de contenido"]
-            Worker["worker<br/>DrainPendingDeliveries"]
+            Catalog["domain/catalog<br/>definiciones (1.1)"]
+            Dispatch["application/send<br/>SendNotification"]
+            Channel["domain/channel<br/>contrato de canal"]
+            Worker["application/drain<br/>DrainPendingDeliveries"]
         end
-        Web["web<br/>REST + UI historial + bandeja"]
+        Web["infrastructure/inbound<br/>REST + UI"]
     end
 
     DB[("PostgreSQL<br/>notification_delivery<br/>notification_daily_counter<br/>notification_delivery_archive")]
@@ -111,38 +114,60 @@ transacción de negocio y el proveedor externo es una fila en Postgres.
 
 ```
 cl.buk.notifications
-├─ catalog/                      definición de notificaciones (1.1), sin Spring ni JPA
-│   ├─ NotificationDefinition, AbstractNotification, NotificationPayload
-│   ├─ NotificationCode, NotificationCategory, Urgency, DeduplicationKey
-│   └─ birthday/ BirthNotification, BirthdayPayload
-├─ dispatch/                     caso de uso de envío (1.2)
-│   ├─ SendNotification          ← caso de uso
-│   ├─ DeliveryPlan, DispatchResult
-│   ├─ policy/ RoutingPolicy, AntiSpamPolicy
-│   └─ port/ DeliveryRepository, RecipientResolver, QuotaCounter
-├─ channel/                      contrato de canal y contenido
-│   ├─ Channel, ChannelRenderer, RenderedMessage
-│   └─ email/ EmailRenderer, EmailContentRenderer, content/BirthdayEmailContent
-├─ worker/
-│   ├─ DrainPendingDeliveries    ← caso de uso
-│   └─ RetryPolicy, FailureClassifier, DeliveryCircuitBreaker
-├─ audit/
-│   ├─ SearchDeliveryHistory     ← caso de uso
-│   └─ ArchiveTerminalDeliveries ← caso de uso (job)
-├─ infrastructure/               adapters
-│   ├─ persistence/ entidades JPA + adapters de puertos
-│   ├─ email/ FakeEmailGateway, SendGridEmailGateway
-│   └─ config/ properties y validación de arranque
-└─ web/                          api/ (REST) y ui/ (Thymeleaf)
+├─ domain/                          sin Spring ni JPA
+│  ├─ catalog/                      definiciones (1.1)
+│  │  ├─ NotificationDefinition, AbstractNotification, NotificationPayload
+│  │  ├─ NotificationCode, NotificationCategory, Urgency, DeduplicationKey
+│  │  └─ birthday/ BirthNotification, BirthdayPayload
+│  ├─ channel/                      contrato de canal, sin proveedor
+│  │  ├─ Channel, ChannelRenderer, RenderedMessage
+│  │  └─ email/ EmailContentRenderer
+│  ├─ policy/                       RoutingPolicy, AntiSpamPolicy, RetryPolicy,
+│  │                                FailureClassifier, DeliveryCircuitBreaker
+│  └─ port/                         DeliveryRepository, RecipientResolver,
+│                                   QuotaCounter, EmailGateway
+├─ application/                     un paquete por caso de uso
+│  ├─ send/                         SendNotification, DeliveryPlan, DispatchResult
+│  ├─ drain/                        DrainPendingDeliveries
+│  ├─ history/                      SearchDeliveryHistory
+│  └─ archive/                      ArchiveTerminalDeliveries
+└─ infrastructure/
+   ├─ inbound/
+   │  ├─ api/                       REST
+   │  └─ ui/                        Thymeleaf: historial y bandeja
+   ├─ outbound/
+   │  ├─ persistence/               entidades JPA y adapters de los puertos
+   │  └─ email/                     FakeEmailGateway, SendGridEmailGateway,
+   │                                contenido Thymeleaf (BirthdayEmailContent)
+   └─ config/                       properties y validación de arranque
 ```
 
-Los casos de uso quedan nombrados como tales dentro de su feature, en lugar de en una
-capa `application` aparte: un reviewer abre el proyecto y en cuatro nombres
-(`SendNotification`, `DrainPendingDeliveries`, `SearchDeliveryHistory`,
-`ArchiveTerminalDeliveries`) entiende todo lo que el sistema hace.
+Los cuatro casos de uso siguen teniendo nombre propio: `SendNotification`,
+`DrainPendingDeliveries`, `SearchDeliveryHistory`, `ArchiveTerminalDeliveries`.
+Cada uno vive en `application/<caso>`. El puerto que usa está en `domain/port` y el
+adapter que lo implementa, en `infrastructure/outbound`.
 
-Regla de dependencia: `catalog` no conoce a nadie; `dispatch` conoce `catalog`,
-`channel` y sus puertos; `infrastructure` y `web` miran hacia adentro.
+Regla de dependencia: `domain` no importa Spring, JPA, `application` ni
+`infrastructure`. `domain/catalog` tampoco importa `domain/channel`: agregar un canal
+no toca la definición. `application` importa `domain` y no importa `infrastructure`.
+`infrastructure` mira hacia adentro.
+
+### Qué no copiamos de un hexagonal por agregado
+
+El corte se parece al de `application` / `domain` / `infrastructure/inbound` /
+`infrastructure/outbound`, con una carpeta por caso de uso. Dos piezas de ese modelo
+no entran, porque este sistema es un caño y no un CRUD:
+
+- No hay un repositorio de command y otro de query. La misma fila de
+  `notification_delivery` es la cola, la idempotencia y la auditoría. Partirla en dos
+  puertos duplica el modelo de una sola escritura.
+- La infraestructura no vive adentro de cada caso de uso. `send`, `drain` y `history`
+  comparten la tabla, así que hay un solo `infrastructure/outbound/persistence`.
+
+El render del correo usa Thymeleaf, que es Spring. El contrato (`EmailContentRenderer`)
+vive en `domain/channel` y el contenido (`BirthdayEmailContent`) en
+`infrastructure/outbound/email`. El dominio describe el mensaje; el motor de plantillas
+es un adapter.
 
 ## 5. Las dos APIs
 
@@ -291,7 +316,7 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 |---|---|---|---|
 | D-01 | Java 21 + Spring Boot 3.5.16 | Rails (stack real de Buk, pero no es donde puedo iterar en vivo); Boot 4.2.0 (más nuevo, cambios de ruptura sin beneficio acá) | No uso el stack exacto de Buk; lo compenso explicando el equivalente en Rails |
 | D-02 | Maven con wrapper | Gradle (más rápido, DSL flexible); Maven sin wrapper | Build más verboso; a cambio, cualquiera levanta el repo sin instalar nada |
-| D-03 | Hexagonal pragmática, un módulo, package-by-feature | Capas MVC clásicas (más simple, pero el dominio termina dependiendo de JPA); hexagonal multi-módulo (bordes forzados por el compilador, sobredimensionado para una PoC) | La regla de dependencia se sostiene por disciplina y revisión, no por el build |
+| D-03 | Hexagonal en un módulo, con capas `domain`, `application` e `infrastructure` (inbound/outbound) | Package-by-feature, con el caso de uso y el puerto en el mismo paquete (menos saltos, pero el borde no se lee al abrir el árbol); MVC controller-service-repository (el dominio termina al lado de JPA y el disparo vuelve a vivir junto al controller, que es el bug del enunciado); hexagonal multi-módulo (el compilador fuerza el borde, sobredimensionado para una PoC) | La regla de dependencia se sostiene por el test que lee el fuente y por la revisión, no por el build. Para seguir un envío hay que saltar de `application/send` a `domain/port` y a `infrastructure/outbound` |
 | D-04 | Definición en código; contenido en plantillas Thymeleaf versionadas en el repo | Enum central con payload `Map` (menos archivos, pierde tipos); plantillas en base de datos editables por producto (sin deploy para cambiar un texto, pero los errores de variables pasan de compilación a runtime, que es el dolor original del enunciado) | Cambiar un texto requiere deploy, aunque no requiere tocar código |
 | D-05 | Definiciones como beans inyectados; facade estático opcional para el call-site literal del enunciado | Estático puro con service locator (igual al enunciado, pero esconde dependencias y complica los tests) | El call-site es `birthNotification.send(...)`, no `BirthNotification.send(...)` |
 | D-06 | Outbox transaccional + worker con polling | Envío síncrono en el request (más simple, pero acopla la transacción de negocio a la latencia y a las caídas de SendGrid); `@Async` en memoria (sin durabilidad: si cae la instancia se pierde el envío) | Latencia de entrega del orden del intervalo de poll, y un componente más que monitorear |
@@ -310,10 +335,10 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 | D-19 | Clasificación de errores del proveedor: permanente (`DISCARDED` sin reintento), transitorio (backoff con jitter), rate limit (respeta `Retry-After`) | Reintentar todo por igual (gasta cupo del proveedor en emails inválidos y oculta el problema real); no reintentar nada | Hay que mantener el mapeo de errores de cada proveedor |
 | D-20 | Circuit breaker propio: N fallos consecutivos abren el circuito y el worker pausa el drenado un cooldown | Resilience4j (más completo, con métricas y rate limiter, pero una dependencia para ~30 líneas); sin breaker (una caída de 10 minutos de SendGrid agota `maxAttempts` de todas las filas y las manda a `DISCARDED`) | Nuestro breaker no tiene half-open sofisticado ni métricas listas |
 | D-21 | `company_id` en el modelo y en todas las consultas desde el día uno | Dejarlo para después (una columna y una migración más tarde, pero el scoping olvidado es una fuga de datos entre empresas) | Algo más de ruido en el modelo de una PoC de una sola empresa |
-| D-22 | Casos de uso con nombre explícito dentro de su feature | Un servicio de aplicación con varios métodos (menos clases, menos legible); una capa `application` separada (ordena por tipo y rompe el package-by-feature) | Cuatro clases con un solo método público |
+| D-22 | Un paquete por caso de uso dentro de `application` (`send`, `drain`, `history`, `archive`), con la clase nombrada por lo que hace | Un `NotificationApplicationService` con varios métodos (menos clases, y el sistema deja de contarse en cuatro nombres); casos de uso sueltos junto a su puerto, sin capa `application` (menos carpetas, ya descartado en D-03) | Cuatro clases con un solo método público, y el puerto en otro paquete |
 | D-23 | El outbox se escribe en la transacción del caller: si no se puede registrar la notificación, la operación de negocio falla | Registrar en una transacción aparte (la operación de negocio sobrevive, pero se pierde la notificación en silencio, que es el bug que vinimos a arreglar) | Un problema de la central puede voltear un alta de empleado |
 | D-24 | Sin cache de lecturas; para lotes, resolución de destinatarios en una sola query | Caffeine sobre `RecipientResolver` (ahorra lecturas, pero puede enviar a un email viejo durante el TTL y todavía no hay evidencia de que sea el cuello) | Una lectura por envío |
-| D-25 | La regla "catalog no depende de nadie" se chequea leyendo el fuente del paquete, sin librería nueva | ArchUnit (es el chequeo estándar y ve bytecode, pero suma una dependencia de test para una sola regla); módulos Maven separados (el compilador lo impide, ya descartado en D-03 por sobredimensionar la PoC) | El test lee texto: un nombre prohibido dentro de un string también falla, y no ve código generado |
+| D-25 | La regla "domain no depende de frameworks ni de las capas de afuera, y catalog no depende del canal" se chequea leyendo el fuente, sin librería nueva | ArchUnit (es el chequeo estándar y ve bytecode, pero suma una dependencia de test para una sola regla); módulos Maven separados (el compilador lo impide, ya descartado en D-03 por sobredimensionar la PoC) | El test lee texto: un nombre prohibido dentro de un string también falla, y no ve código generado |
 
 ## 8. Riesgos
 

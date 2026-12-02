@@ -1,11 +1,11 @@
-package cl.buk.notifications.catalog.birthday;
+package cl.buk.notifications.domain.catalog.birthday;
 
-import cl.buk.notifications.catalog.AbstractNotification;
-import cl.buk.notifications.catalog.DeduplicationKey;
-import cl.buk.notifications.catalog.NotificationCategory;
-import cl.buk.notifications.catalog.NotificationCode;
-import cl.buk.notifications.catalog.RecipientId;
-import cl.buk.notifications.catalog.Urgency;
+import cl.buk.notifications.domain.catalog.AbstractNotification;
+import cl.buk.notifications.domain.catalog.DeduplicationKey;
+import cl.buk.notifications.domain.catalog.NotificationCategory;
+import cl.buk.notifications.domain.catalog.NotificationCode;
+import cl.buk.notifications.domain.catalog.RecipientId;
+import cl.buk.notifications.domain.catalog.Urgency;
 
 public final class BirthNotification extends AbstractNotification<BirthdayPayload> {
 

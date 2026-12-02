@@ -1,4 +1,4 @@
-package cl.buk.notifications.catalog;
+package cl.buk.notifications.domain.catalog;
 
 /**
  * Contrato de una definición: describe qué pasó, sin saber de canales ni proveedores.

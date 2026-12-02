@@ -39,11 +39,12 @@ description: Domain knowledge of the Buk notification hub challenge - ubiquitous
 
 Un solo archivo de definición más su contenido de email:
 
-1. `catalog/<feature>/XNotification.java` extendiendo `AbstractNotification<XPayload>`:
+1. `domain/catalog/<feature>/XNotification.java` extendiendo `AbstractNotification<XPayload>`:
    código, categoría, urgencia, tipo de payload y clave de deduplicación.
-2. `catalog/<feature>/XPayload.java` como `record` con sus invariantes validadas.
-3. `channel/email/content/XEmailContent.java` implementando `EmailContentRenderer`
-   para ese código.
+2. `domain/catalog/<feature>/XPayload.java` como `record` con sus invariantes validadas.
+3. `infrastructure/outbound/email/content/XEmailContent.java` implementando
+   `EmailContentRenderer` para ese código. El contrato del renderer vive en
+   `domain/channel`; la plantilla Thymeleaf es un adapter.
 4. Test de la definición y test del renderer.
 
 Si falta el paso 3 la app no levanta, con un mensaje que dice qué código y qué canal.
@@ -52,11 +53,12 @@ Si falta el paso 3 la app no levanta, con un mensaje que dice qué código y qu�
 
 **Sin tocar ninguna definición existente.** Eso es el requisito 2 del enunciado:
 
-1. Nuevo valor en `Channel`.
-2. `channel/slack/SlackRenderer` + un content renderer por notificación que lo use.
-3. `infrastructure/slack/SlackGateway` implementando el puerto del canal.
+1. Nuevo valor en `Channel` (`domain/channel`).
+2. El contrato del renderer en `domain/channel` y un content renderer por notificación
+   en `infrastructure/outbound/slack`.
+3. `infrastructure/outbound/slack/SlackGateway` implementando el puerto del canal.
 4. Rutear el canal en la configuración de `RoutingPolicy` para las categorías que
-   correspondan.
+   correspondan. `RoutingPolicy` vive en `domain/policy`.
 
 ## Flujo completo
 

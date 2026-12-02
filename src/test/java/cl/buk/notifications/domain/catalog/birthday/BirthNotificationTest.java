@@ -1,11 +1,11 @@
-package cl.buk.notifications.catalog.birthday;
+package cl.buk.notifications.domain.catalog.birthday;
 
-import cl.buk.notifications.catalog.InvalidNotificationPayloadException;
-import cl.buk.notifications.catalog.NotificationCategory;
-import cl.buk.notifications.catalog.NotificationCode;
-import cl.buk.notifications.catalog.NotificationPayload;
-import cl.buk.notifications.catalog.RecipientId;
-import cl.buk.notifications.catalog.Urgency;
+import cl.buk.notifications.domain.catalog.InvalidNotificationPayloadException;
+import cl.buk.notifications.domain.catalog.NotificationCategory;
+import cl.buk.notifications.domain.catalog.NotificationCode;
+import cl.buk.notifications.domain.catalog.NotificationPayload;
+import cl.buk.notifications.domain.catalog.RecipientId;
+import cl.buk.notifications.domain.catalog.Urgency;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
