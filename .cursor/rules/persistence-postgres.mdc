@@ -40,6 +40,15 @@ Sin `SKIP LOCKED` dos instancias procesan la misma fila y el usuario recibe dos 
 La garantía de "un solo correo" la da el índice **único** sobre la clave de
 idempotencia, no el lock: el worker es *at least once* por definición.
 
+## Multi-tenant
+
+Buk es un SaaS con muchas empresas. **Toda** consulta de lectura lleva `company_id`
+en el `WHERE`, incluso cuando la PoC tiene una sola empresa cargada. Un scoping
+olvidado no es un bug de performance, es una fuga de datos entre clientes.
+
+El cupo diario se acumula por `(company_id, recipient_id, usage_date)`, y
+`usage_date` se calcula en la zona horaria de la empresa, nunca en UTC.
+
 ## Volumen
 
 Se esperan hasta 500.000 inserts por hora. En cada consulta nueva preguntate si el

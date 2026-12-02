@@ -32,6 +32,7 @@ List<List<Recipient>> batches = partition(recipients, SENDGRID_MAX_RECIPIENTS);
   `RuntimeException` pelada ni `catch (Exception e)` silencioso.
 - Logs con placeholders de SLF4J (`log.warn("quota exceeded for {}", id)`), nunca
   concatenación, y nunca datos personales completos en el mensaje.
+- No usar emojis en el codigo ni en comentarios.
 
 ## SOLID aplicado a este proyecto
 

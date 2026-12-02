@@ -18,6 +18,8 @@ description: Domain knowledge of the Buk notification hub challenge - ubiquitous
 | **Routing policy** | Mapea (categoría, urgencia) → canales. Es acá donde se prende o apaga un canal. |
 | **Delivery** | Fila de `notification_delivery`: es a la vez cola, idempotencia y auditoría. |
 | **Urgency** | `CRITICAL` saltea el cupo anti-spam; `NORMAL` lo respeta. |
+| **Company** | Tenant. Aporta la zona horaria con la que se calcula el día del cupo. |
+| **Failure kind** | Clasificación del error del proveedor: `PERMANENT` (no se reintenta), `TRANSIENT` (backoff), `RATE_LIMITED` (respeta `Retry-After`). |
 
 ## Invariantes
 
@@ -29,6 +31,9 @@ description: Domain knowledge of the Buk notification hub challenge - ubiquitous
 4. Toda decisión queda registrada, incluso cuando no se envía (`SUPPRESSED`), porque
    el cliente pregunta tanto "por qué le llegó" como "por qué no le llegó".
 5. Canal ruteado sin renderer = la aplicación no arranca.
+6. Los instantes se guardan en UTC; el día del cupo se calcula en la zona de la
+   empresa. Son dos cosas distintas y se confunden seguido.
+7. Toda lectura va filtrada por `company_id`.
 
 ## Agregar una notificación nueva
 
@@ -56,16 +61,19 @@ Si falta el paso 3 la app no levanta, con un mensaje que dice qué código y qu�
 ## Flujo completo
 
 ```
-Equipo → BirthNotification.send(recipientId, payload)
-  → NotificationHub: valida payload, resuelve recipient
+Equipo → birthNotification.send(recipientId, payload)
+  → SendNotification: valida payload, resuelve recipient
   → RoutingPolicy: canales = routing(categoría, urgencia) ∩ habilitados ∩ con renderer
-  → AntiSpamPolicy: cupo diario por destinatario, bypass si CRITICAL
+  → AntiSpamPolicy: cupo diario en la zona de la empresa, bypass si CRITICAL
   → insert notification_delivery (PENDING, idempotency_key único)  [misma transacción]
   → commit y retorno
-DeliveryWorker (cada instancia EC2)
+DrainPendingDeliveries (cada instancia EC2)
+  → si el circuito está abierto, no hace nada hasta que pase el cooldown
   → SELECT ... FOR UPDATE SKIP LOCKED
-  → Renderer → Gateway (SendGrid)
-  → SENT | FAILED (+ attempts, next_attempt_at con backoff)
+  → Renderer → EmailGateway (fake por defecto, SendGrid por property)
+  → SENT | FAILED (TRANSIENT/RATE_LIMITED, con backoff) | DISCARDED (PERMANENT)
+ArchiveTerminalDeliveries (job)
+  → mueve en lotes las filas terminales viejas a notification_delivery_archive
 ```
 
 El detalle de tablas, decisiones y alternativas descartadas está en `docs/SPEC.md`.

@@ -21,23 +21,34 @@ resuelve:
 | Horas buscando un nombre mal escrito | La misma notificación está partida en varios archivos | Una definición por notificación + validación al arrancar |
 | "¿A quién le avisaron y cuándo?" sin respuesta | No hay registro de envíos | Bitácora de auditoría desde el primer insert |
 
-## 2. Alcance acordado
+## 2. Alcance
 
-**Dentro:**
+### Dentro
 
-- Parte 1.1: API de definición de una notificación (`BirthNotification`).
-- Parte 1.2: API que usa esa definición, arma el correo y lo envía vía SendGrid.
-- Parte 2: filtro anti-spam (cupo diario por destinatario con bypass para críticas)
-  e interfaz simple de historial con filtros.
+- **Parte 1.1**: API de definición de una notificación (`BirthNotification`).
+- **Parte 1.2**: API que usa esa definición, arma el correo y lo entrega.
+- **Parte 2**: filtro anti-spam (cupo diario por destinatario con bypass para
+  críticas) e interfaz de historial con filtros.
 - Un solo canal implementado (email), con la extensión a canales nuevos resuelta por
   diseño y sin tocar las definiciones.
+- Multi-tenant: `company_id` en el modelo y scoping en todas las consultas.
+- Resiliencia del envío: clasificación de errores, backoff con jitter y circuit
+  breaker propio.
+- Gateway de email falso con inyección de fallos y bandeja de salida visible, más el
+  adapter real de SendGrid detrás de una property.
+- Job de archivado para que el outbox no cargue con el histórico.
 
-**Fuera, a propósito:**
+### Fuera, con su justificación
 
-- Preferencias de contacto y opt-out por usuario.
-- Plantillas editables por el equipo de producto.
-- Agrupación/digest de notificaciones no urgentes (fase final opcional, documentada).
-- Multi-tenant explícito, i18n de contenidos, deploy automático.
+| Qué dejamos afuera | Por qué |
+|---|---|
+| Opt-out y preferencias de contacto | Muchas comunicaciones laborales son obligatorias (liquidación de sueldo, cambios de contrato): el opt-out es una decisión legal y por país, no técnica. Además el canal lo decide la política central: si lo eligiera el usuario, volvemos al problema del enunciado de "apagué email y no me llegó lo crítico". |
+| Plantillas editables por producto | El diseño está especificado en D-04. Implementarlo mueve el texto a la base pero traslada los errores de variables de la compilación al runtime, que es justo el dolor que vinimos a resolver. |
+| Agrupación / digest | El cupo ya resuelve el spam del enunciado. El digest es un segundo mecanismo: queda como fase final opcional. |
+| Internacionalización de contenidos | Sería `locale` en el destinatario y bundles por idioma. Es trabajo mecánico que no cambia ninguna decisión de arquitectura. |
+| Cache de lecturas (Caffeine) | No hay evidencia de que el cuello sea la resolución del destinatario; el cuello esperado es el insert y el proveedor externo. Para el caso que duele (batch de cumpleaños) la solución correcta es resolver los destinatarios en una query, no cachear N lecturas. Cachear el email además introduce el bug de enviar a una dirección vieja. |
+| Redis para cupo y deduplicación | Ver D-12: para deduplicación es incorrecto, para cupo es innecesario a este volumen. |
+| Deploy automático y pipeline | Excluido explícitamente por el enunciado. |
 
 ## 3. Supuestos
 
@@ -50,11 +61,18 @@ resuelve:
    consume por un puerto y guarda un snapshot del email usado.
 4. **Volumen.** Hasta 500.000 invocaciones por hora: ~139/s de promedio, con picos
    mayores cuando un batch (cumpleaños del día, nómina) dispara en bloque.
-5. **El "día" del cupo** se calcula en la zona horaria de la empresa
-   (`America/Santiago` por configuración), no en UTC: si no, el corte del cupo
-   caería en medio de la tarde chilena.
-6. **SendGrid puede fallar o limitar.** No controlamos su latencia ni su rate limit.
-7. Una sola empresa/instalación para la PoC; el modelo no impide agregar `company_id`.
+5. **Tiempo.** Todo se almacena en UTC con `timestamptz`. El "día" del cupo, en
+   cambio, se calcula en la zona horaria de la empresa: si cortáramos en UTC, en
+   Chile el cupo se reiniciaría a las 21:00 locales y una persona podría recibir dos
+   cupos completos en la misma jornada. En México serían las 18:00.
+6. **Multi-tenant.** Buk es un SaaS con muchas empresas. El cupo y la auditoría se
+   calculan y consultan siempre con `company_id` en el alcance. Los límites por
+   empresa quedan como evolución: hoy el cupo es una property global.
+7. **`send()` notifica a un destinatario.** El envío masivo se resuelve iterando, y
+   el envío en lote con una sola resolución de destinatarios queda documentado como
+   evolución. Es una de las preguntas abiertas de la sección 10.
+8. **SendGrid puede fallar o limitar.** No controlamos su latencia ni su rate limit,
+   y no deduplica: si le mandamos dos veces el mismo mail, lo envía dos veces.
 
 ## 4. Arquitectura
 
@@ -67,14 +85,14 @@ flowchart TB
         Teams["Módulos de los equipos<br/>(nómina, encuestas, beneficios)"]
         subgraph Hub["Central de notificaciones"]
             Catalog["catalog<br/>definiciones (1.1)<br/>dominio puro"]
-            Dispatch["dispatch<br/>NotificationHub + políticas (1.2)"]
+            Dispatch["dispatch<br/>SendNotification + políticas (1.2)"]
             Channel["channel<br/>renderers de contenido"]
-            Worker["worker<br/>drena el outbox"]
+            Worker["worker<br/>DrainPendingDeliveries"]
         end
-        Web["web<br/>REST + UI historial"]
+        Web["web<br/>REST + UI historial + bandeja"]
     end
 
-    DB[("PostgreSQL<br/>notification_delivery<br/>notification_daily_counter")]
+    DB[("PostgreSQL<br/>notification_delivery<br/>notification_daily_counter<br/>notification_delivery_archive")]
     SG["SendGrid"]
 
     Teams -->|"send(recipientId, payload)"| Dispatch
@@ -87,8 +105,7 @@ flowchart TB
 ```
 
 Qué mirar en el diagrama: `send()` nunca toca SendGrid. La única conexión entre la
-transacción de negocio y el proveedor externo es una fila en Postgres. Esa fila es
-cola, idempotencia y auditoría a la vez.
+transacción de negocio y el proveedor externo es una fila en Postgres.
 
 ### Paquetes
 
@@ -98,20 +115,31 @@ cl.buk.notifications
 │   ├─ NotificationDefinition, AbstractNotification, NotificationPayload
 │   ├─ NotificationCode, NotificationCategory, Urgency, DeduplicationKey
 │   └─ birthday/ BirthNotification, BirthdayPayload
-├─ dispatch/                     caso de uso y políticas (1.2)
-│   ├─ NotificationHub, DeliveryPlan, DispatchResult
-│   ├─ policy/ RoutingPolicy, AntiSpamPolicy, RetryPolicy
+├─ dispatch/                     caso de uso de envío (1.2)
+│   ├─ SendNotification          ← caso de uso
+│   ├─ DeliveryPlan, DispatchResult
+│   ├─ policy/ RoutingPolicy, AntiSpamPolicy
 │   └─ port/ DeliveryRepository, RecipientResolver, QuotaCounter
 ├─ channel/                      contrato de canal y contenido
 │   ├─ Channel, ChannelRenderer, RenderedMessage
 │   └─ email/ EmailRenderer, EmailContentRenderer, content/BirthdayEmailContent
-├─ worker/                       DeliveryWorker
+├─ worker/
+│   ├─ DrainPendingDeliveries    ← caso de uso
+│   └─ RetryPolicy, FailureClassifier, DeliveryCircuitBreaker
+├─ audit/
+│   ├─ SearchDeliveryHistory     ← caso de uso
+│   └─ ArchiveTerminalDeliveries ← caso de uso (job)
 ├─ infrastructure/               adapters
 │   ├─ persistence/ entidades JPA + adapters de puertos
-│   ├─ email/ LogEmailGateway, SendGridEmailGateway
+│   ├─ email/ FakeEmailGateway, SendGridEmailGateway
 │   └─ config/ properties y validación de arranque
 └─ web/                          api/ (REST) y ui/ (Thymeleaf)
 ```
+
+Los casos de uso quedan nombrados como tales dentro de su feature, en lugar de en una
+capa `application` aparte: un reviewer abre el proyecto y en cuatro nombres
+(`SendNotification`, `DrainPendingDeliveries`, `SearchDeliveryHistory`,
+`ArchiveTerminalDeliveries`) entiende todo lo que el sistema hace.
 
 Regla de dependencia: `catalog` no conoce a nadie; `dispatch` conoce `catalog`,
 `channel` y sus puertos; `infrastructure` y `web` miran hacia adentro.
@@ -146,28 +174,26 @@ DispatchResult result = birthNotification.send(recipientId, new BirthdayPayload(
 El método no recibe canal. Ese es el punto: si el caller pudiera elegirlo, vuelve el
 bug de "se fue por todos los canales porque olvidé el filtro".
 
-Secuencia:
-
 ```mermaid
 sequenceDiagram
     participant T as Módulo del equipo
-    participant H as NotificationHub
+    participant S as SendNotification
     participant P as Políticas
     participant DB as PostgreSQL
-    participant W as DeliveryWorker
-    participant SG as SendGrid
+    participant W as DrainPendingDeliveries
+    participant SG as EmailGateway
 
-    T->>H: send(recipientId, payload)
-    H->>H: valida tipo de payload
-    H->>DB: resuelve destinatario (RecipientResolver)
-    H->>P: routing(categoría, urgencia) ∩ habilitados ∩ con renderer
-    H->>P: cupo diario (bypass si CRITICAL)
+    T->>S: send(recipientId, payload)
+    S->>S: valida tipo de payload
+    S->>DB: resuelve destinatario (RecipientResolver)
+    S->>P: routing(categoría, urgencia) ∩ habilitados ∩ con renderer
+    S->>P: cupo diario en la zona de la empresa (bypass si CRITICAL)
     alt cupo disponible
-        H->>DB: INSERT delivery PENDING (idempotency_key único)
+        S->>DB: INSERT delivery PENDING (idempotency_key único)
     else cupo agotado
-        H->>DB: INSERT delivery SUPPRESSED + motivo
+        S->>DB: INSERT delivery SUPPRESSED + motivo
     end
-    H-->>T: DispatchResult (no espera a SendGrid)
+    S-->>T: DispatchResult (no espera al proveedor)
 
     loop cada poll interval, en cada instancia
         W->>DB: SELECT ... FOR UPDATE SKIP LOCKED
@@ -175,8 +201,10 @@ sequenceDiagram
         W->>SG: envía
         alt ok
             W->>DB: SENT + provider_message_id
-        else error
-            W->>DB: FAILED + attempts + next_attempt_at (backoff)
+        else error transitorio o 429
+            W->>DB: FAILED + attempts + next_attempt_at (backoff + jitter)
+        else error permanente
+            W->>DB: DISCARDED + motivo (no reintenta)
         end
     end
 ```
@@ -185,8 +213,14 @@ sequenceDiagram
 
 ```mermaid
 erDiagram
+    COMPANY {
+        uuid id PK
+        varchar name
+        varchar time_zone "zona del corte diario del cupo"
+    }
     EMPLOYEE {
         uuid id PK
+        uuid company_id FK
         varchar full_name
         varchar email
         date birth_date
@@ -194,7 +228,8 @@ erDiagram
     }
     NOTIFICATION_DELIVERY {
         uuid id PK
-        varchar notification_code "índice con recipient"
+        uuid company_id FK
+        varchar notification_code
         varchar category
         varchar urgency
         uuid recipient_id FK
@@ -205,19 +240,34 @@ erDiagram
         jsonb payload
         int attempts
         text last_error
+        varchar failure_kind "TRANSIENT PERMANENT RATE_LIMITED"
         varchar provider_message_id
         varchar suppression_reason
         timestamptz requested_at
-        timestamptz next_attempt_at "índice parcial PENDING"
+        timestamptz next_attempt_at
+        timestamptz sent_at
+    }
+    NOTIFICATION_DELIVERY_ARCHIVE {
+        uuid id PK
+        uuid company_id FK
+        varchar notification_code
+        uuid recipient_id
+        varchar channel
+        varchar status
+        timestamptz requested_at
         timestamptz sent_at
     }
     NOTIFICATION_DAILY_COUNTER {
+        uuid company_id PK
         uuid recipient_id PK
         date usage_date PK
         int sent_count
     }
+    COMPANY ||--o{ EMPLOYEE : emplea
+    COMPANY ||--o{ NOTIFICATION_DELIVERY : agrupa
     EMPLOYEE ||--o{ NOTIFICATION_DELIVERY : recibe
     EMPLOYEE ||--o{ NOTIFICATION_DAILY_COUNTER : acumula
+    NOTIFICATION_DELIVERY ||--o| NOTIFICATION_DELIVERY_ARCHIVE : se archiva en
 ```
 
 Índices:
@@ -226,11 +276,12 @@ erDiagram
 |---|---|
 | `ux_delivery_idempotency` (único) sobre `idempotency_key` | Garantiza un solo envío por evento |
 | `ix_delivery_pending` parcial sobre `next_attempt_at WHERE status='PENDING'` | Consulta del worker sin recorrer la tabla histórica |
-| `ix_delivery_recipient` sobre `(recipient_id, requested_at DESC)` | Auditoría y UI de historial |
+| `ix_delivery_audit` sobre `(company_id, recipient_id, requested_at DESC)` | Auditoría y UI de historial, siempre con la empresa en el alcance |
+| `ix_delivery_archivable` parcial sobre `requested_at WHERE status IN ('SENT','DISCARDED','SUPPRESSED')` | Job de archivado |
 
 Estados: `PENDING` (en cola) → `SENT` | `FAILED` (reintentable) → `DISCARDED`
-(agotó reintentos o no hay dato de contacto). `SUPPRESSED` es terminal y lo escribe
-el anti-spam: queda registrado para poder responder *por qué no* le llegó.
+(error permanente o reintentos agotados). `SUPPRESSED` es terminal y lo escribe el
+anti-spam: queda registrado para poder responder *por qué no* le llegó.
 
 ## 7. Decisiones
 
@@ -241,21 +292,27 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 | D-01 | Java 21 + Spring Boot 3.5.16 | Rails (stack real de Buk, pero no es donde puedo iterar en vivo); Boot 4.2.0 (más nuevo, cambios de ruptura sin beneficio acá) | No uso el stack exacto de Buk; lo compenso explicando el equivalente en Rails |
 | D-02 | Maven con wrapper | Gradle (más rápido, DSL flexible); Maven sin wrapper | Build más verboso; a cambio, cualquiera levanta el repo sin instalar nada |
 | D-03 | Hexagonal pragmática, un módulo, package-by-feature | Capas MVC clásicas (más simple, pero el dominio termina dependiendo de JPA); hexagonal multi-módulo (bordes forzados por el compilador, sobredimensionado para una PoC) | La regla de dependencia se sostiene por disciplina y revisión, no por el build |
-| D-04 | Una clase por notificación con payload tipado + registro por Spring | Enum central con payload `Map` (menos archivos, pierde tipos); definiciones en YAML o base (editables sin deploy, pierden chequeo en compilación) | Cambiar un texto requiere deploy |
+| D-04 | Definición en código; contenido en plantillas Thymeleaf versionadas en el repo | Enum central con payload `Map` (menos archivos, pierde tipos); plantillas en base de datos editables por producto (sin deploy para cambiar un texto, pero los errores de variables pasan de compilación a runtime, que es el dolor original del enunciado) | Cambiar un texto requiere deploy, aunque no requiere tocar código |
 | D-05 | Definiciones como beans inyectados; facade estático opcional para el call-site literal del enunciado | Estático puro con service locator (igual al enunciado, pero esconde dependencias y complica los tests) | El call-site es `birthNotification.send(...)`, no `BirthNotification.send(...)` |
 | D-06 | Outbox transaccional + worker con polling | Envío síncrono en el request (más simple, pero acopla la transacción de negocio a la latencia y a las caídas de SendGrid); `@Async` en memoria (sin durabilidad: si cae la instancia se pierde el envío) | Latencia de entrega del orden del intervalo de poll, y un componente más que monitorear |
 | D-07 | Idempotencia por índice único, con clave derivada de la definición | Dedup en memoria o cache (no sobrevive al reinicio ni cubre varias instancias); dedup por hash del payload (frágil ante campos irrelevantes) | La definición tiene que decidir qué hace único al evento |
-| D-08 | Cupo diario con contador atómico (`ON CONFLICT ... RETURNING`) | `COUNT(*)` sobre la bitácora (cero tablas nuevas, pero dos envíos concurrentes pueden pasarse del cupo); contador en Redis (O(1), pero agrega infraestructura y un problema de consistencia) | Una escritura más por envío y contención por fila del mismo destinatario |
+| D-08 | Cupo diario con contador atómico en Postgres (`ON CONFLICT ... RETURNING`), con el día calculado en la zona de la empresa | `COUNT(*)` sobre la bitácora (cero tablas nuevas, pero dos envíos concurrentes pueden pasarse del cupo); contador en Redis (ver D-12) | Una escritura más por envío y contención por fila del mismo destinatario |
 | D-09 | Routing por (categoría, urgencia) definido en configuración | Canal elegido por el caller (es el bug actual); canal declarado en cada definición (agregar un canal obligaría a tocar todas las definiciones, contra el requisito 2) | Para casos muy particulares el routing por categoría puede quedar grueso |
 | D-10 | Registry de renderers + validación al arrancar | Chequeo perezoso en el primer envío (el error aparece en producción); convención por nombre de archivo (es exactamente el typo que duele hoy) | Un renderer faltante tira la app abajo al desplegar; es intencional |
-| D-11 | Puerto `EmailGateway` con adapter de log por defecto y SendGrid real por property | Solo el adapter real (la demo depende de API key y red); SMTP local tipo Mailpit (otra pieza para instalar) | Hay que recordar que por defecto no sale un correo real |
-| D-12 | Solo Postgres como infraestructura | Kafka/SQS (lo natural a otra escala, pero el enunciado da monolito y Postgres, y 139/s no lo justifica); Redis para cupos y dedup | A escalas mucho mayores el outbox en la base se vuelve el cuello de botella |
-| D-13 | Una sola tabla como cola y bitácora | Cola separada de la auditoría (cada una con su forma óptima, pero hay que mantener dos escrituras consistentes) | La tabla caliente y la tabla histórica son la misma: crece rápido y necesita retención |
+| D-11 | Puerto `EmailGateway` con fake por defecto (registra envíos e inyecta fallos) y SendGrid real por property | Solo el adapter real (la demo depende de API key y red); un adapter que solo loguea (no permite probar reintentos ni mostrar el mail); SMTP local tipo Mailpit (otro servicio y otro transporte distinto al de SendGrid) | Hay que recordar que por defecto no sale un correo real |
+| D-12 | Solo Postgres como almacén de estado | Kafka/SQS (lo natural a otra escala, pero el enunciado da monolito y Postgres, y 139/s no lo justifica); **Redis para dedup**: `SETNX` reserva la clave antes del insert, así que si la transacción revierte queda marcado como enviado algo que nunca se envió, y perder una notificación es peor que duplicarla; además un failover sin persistencia pierde claves. **Redis para cupo**: es defendible porque el cupo es política y tolera aproximación, pero el incremento no participa de la transacción, así que una reversión consume cupo en silencio y hace falta compensación más un job de reconciliación | A escalas mucho mayores el outbox en la base se vuelve el cuello de botella |
+| D-13 | Una tabla operativa + job de archivado a `notification_delivery_archive`, y el historial consulta las dos | Una sola tabla para siempre (más simple, pero la tabla que el worker consulta cada poll es la misma que acumula un año de histórico); dos tablas desde el principio con doble escritura (cada una óptima, pero hay que garantizar consistencia en el camino crítico) | Un job más que operar, y las consultas de historial tienen que unir dos tablas |
 | D-14 | UI server-side con Thymeleaf | SPA (mejor UX, mucho más trabajo para "una interfaz simple"); solo JSON (no cumple el pedido de interfaz) | UI deliberadamente austera |
-| D-15 | Postgres local vía Homebrew para app y tests | Docker + Testcontainers (lo correcto en CI, pero no hay Docker en la máquina de la demo); H2 en modo Postgres (cero instalación, pero no soporta `SKIP LOCKED`, que es el corazón del diseño) | Los tests dependen del Postgres local; en CI se migrarían a Testcontainers |
+| D-15 | Docker Compose para Postgres y Testcontainers para los tests de integración | Postgres local por Homebrew (menos instalación, pero el repo no se levanta igual en otra máquina); H2 en modo Postgres (cero infraestructura, pero no soporta `SKIP LOCKED`, que es el corazón del diseño) | Levantar la demo depende de que Docker esté corriendo |
 | D-16 | Registrar también lo que no se envía (`SUPPRESSED`) | Registrar solo envíos efectivos | Más filas, a cambio de poder responder por qué *no* llegó |
 | D-17 | Payload mínimo en JSONB | Guardar el perfil completo del empleado | Si hace falta reconstruir el mail viejo, puede faltar contexto |
 | D-18 | Digest como fase final opcional | Implementarlo junto con el cupo | El cupo descarta lo que excede en lugar de agruparlo |
+| D-19 | Clasificación de errores del proveedor: permanente (`DISCARDED` sin reintento), transitorio (backoff con jitter), rate limit (respeta `Retry-After`) | Reintentar todo por igual (gasta cupo del proveedor en emails inválidos y oculta el problema real); no reintentar nada | Hay que mantener el mapeo de errores de cada proveedor |
+| D-20 | Circuit breaker propio: N fallos consecutivos abren el circuito y el worker pausa el drenado un cooldown | Resilience4j (más completo, con métricas y rate limiter, pero una dependencia para ~30 líneas); sin breaker (una caída de 10 minutos de SendGrid agota `maxAttempts` de todas las filas y las manda a `DISCARDED`) | Nuestro breaker no tiene half-open sofisticado ni métricas listas |
+| D-21 | `company_id` en el modelo y en todas las consultas desde el día uno | Dejarlo para después (una columna y una migración más tarde, pero el scoping olvidado es una fuga de datos entre empresas) | Algo más de ruido en el modelo de una PoC de una sola empresa |
+| D-22 | Casos de uso con nombre explícito dentro de su feature | Un servicio de aplicación con varios métodos (menos clases, menos legible); una capa `application` separada (ordena por tipo y rompe el package-by-feature) | Cuatro clases con un solo método público |
+| D-23 | El outbox se escribe en la transacción del caller: si no se puede registrar la notificación, la operación de negocio falla | Registrar en una transacción aparte (la operación de negocio sobrevive, pero se pierde la notificación en silencio, que es el bug que vinimos a arreglar) | Un problema de la central puede voltear un alta de empleado |
+| D-24 | Sin cache de lecturas; para lotes, resolución de destinatarios en una sola query | Caffeine sobre `RecipientResolver` (ahorra lecturas, pero puede enviar a un email viejo durante el TTL y todavía no hay evidencia de que sea el cuello) | Una lectura por envío |
 
 ## 8. Riesgos
 
@@ -263,17 +320,37 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 |---|---|---|
 | El worker procesa dos veces (*at least once*) | Índice único de idempotencia y transición de estado condicional | Métrica de duplicados y alerta |
 | Varias instancias toman la misma fila | `FOR UPDATE SKIP LOCKED` + test de concurrencia | Igual, más métrica de lock contention |
-| Rate limit de SendGrid a 139 mails/s | El worker es el único punto de salida: ahí se limita con el tamaño de lote | Rate limiter explícito, cola de prioridad y circuit breaker |
-| La tabla crece millones de filas por día | Índice parcial para la ruta caliente | Retención y particionado por fecha |
-| Datos personales en la bitácora | Solo email, código y payload mínimo | Cifrado en reposo, enmascarado en la UI y política de retención |
+| Caída larga de SendGrid agota los reintentos | Circuit breaker que pausa el drenado y clasificación de errores | Resilience4j con métricas y alertas |
+| Rate limit del proveedor a 139 mails/s | El worker es el único punto de salida: el techo es `batchSize / pollInterval` | Rate limiter explícito y cola por prioridad |
+| La tabla crece millones de filas por día | Índice parcial para la ruta caliente y job de archivado | Particionado por mes y retención por política |
+| Datos personales en la bitácora | Solo email, código y payload mínimo | Cifrado en reposo, enmascarado en la UI y retención |
+| Fuga de datos entre empresas | `company_id` obligatorio en toda consulta de lectura | Row Level Security en Postgres |
 | Un equipo llama a `send()` desde el controller y no desde el dominio | Documentado: el lugar correcto es el servicio que comparten web y API | Lint de arquitectura y code review |
 | El cupo descarta algo que el usuario necesitaba | `Urgency.CRITICAL` saltea el cupo y todo descarte queda auditado | Digest en lugar de descarte |
+| Un equipo marca todo como crítico y evade el anti-spam | La urgencia la declara la definición, que pasa por code review | Dueño único de la política y revisión de producto |
 
 ## 9. Entorno local
 
-- Java 21 (ya instalado), Maven vía `./mvnw`.
-- PostgreSQL por Homebrew: bases `notifications` y `notifications_test`.
-- Sin Docker en la máquina. `docker-compose.yml` queda en el repo como alternativa
-  documentada, no como camino principal.
-- Perfil por defecto: gateway de email en modo `log`, para que la app levante sin
-  credenciales.
+- Java 21, Maven vía `./mvnw`.
+- `docker compose up` levanta PostgreSQL. La app corre en el host.
+- Tests de integración con Testcontainers: levantan su propio Postgres y no dependen
+  de la base de desarrollo.
+- DBeaver contra `localhost:5432` para mostrar la bitácora en vivo durante la demo.
+- Perfil por defecto: gateway de email falso, así la app levanta sin credenciales y
+  los correos se ven en la bandeja de salida de la UI.
+
+## 10. Preguntas abiertas para producto
+
+No bloquean el desarrollo (están resueltas por los supuestos de la sección 3), pero
+son las que haría antes de llevar esto a producción:
+
+1. ¿`send()` se invoca por destinatario o por lote? Un batch de cumpleaños son miles
+   de destinatarios y cambia la API y el volumen.
+2. ¿El cupo es por persona, por empresa y configurable, o global de la plataforma?
+3. ¿Quién es dueño de la política de urgencia y de los cupos? Si cada equipo declara
+   sus notificaciones como críticas, el anti-spam se evade en seis meses.
+4. ¿Cuál es el umbral de spam aceptable por categoría? El enunciado no da números.
+5. ¿Hay comunicaciones de las que el usuario puede darse de baja, y cuáles son
+   obligatorias por ley en cada país?
+6. ¿Quién consulta la auditoría —soporte de Buk, RRHH del cliente, el empleado— y con
+   qué retención legal?

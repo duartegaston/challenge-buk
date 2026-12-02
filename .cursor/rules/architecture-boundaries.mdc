@@ -11,12 +11,18 @@ Hexagonal pragmática en **un solo módulo Maven**, organizada por feature.
 ```
 cl.buk.notifications
 ├─ catalog/        definiciones de notificación (parte 1.1) - dominio puro
-├─ dispatch/       caso de uso, políticas y puertos (parte 1.2)
+├─ dispatch/       SendNotification, políticas y puertos (parte 1.2)
 ├─ channel/        contrato de canal + renderers de contenido
-├─ worker/         drenado del outbox y política de reintento
+├─ worker/         DrainPendingDeliveries, clasificación de fallos y breaker
+├─ audit/          SearchDeliveryHistory, ArchiveTerminalDeliveries
 ├─ infrastructure/ adapters: JPA, SendGrid, configuración
-└─ web/            controllers REST y vista Thymeleaf
+└─ web/            controllers REST y vistas Thymeleaf
 ```
+
+Los casos de uso van nombrados como tales dentro de su feature (`SendNotification`,
+`DrainPendingDeliveries`, `SearchDeliveryHistory`, `ArchiveTerminalDeliveries`), no en
+una capa `application` aparte: así el paquete sigue ordenado por feature y los cuatro
+nombres cuentan todo lo que el sistema hace.
 
 ## Reglas de dependencia (no negociables)
 

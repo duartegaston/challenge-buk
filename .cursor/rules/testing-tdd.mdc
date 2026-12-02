@@ -30,10 +30,15 @@ void allowsCriticalNotificationsEvenWhenTheDailyQuotaIsExhausted()
 - Dos `send()` con la misma clave de idempotencia → una sola fila, un solo correo.
 - Cupo diario agotado → la notificación queda `SUPPRESSED` y no se envía.
 - Notificación `CRITICAL` con cupo agotado → se envía igual.
+- Cupo suprimido → el contador del día no se consume.
+- El corte del día respeta la zona de la empresa, no UTC.
 - Destinatario sin email → no se crea delivery de email y el motivo queda registrado.
-- Fallo del gateway → `FAILED` con `attempts` incrementado y reintento posterior exitoso.
+- Error transitorio del gateway → `FAILED`, `attempts` incrementado, reintento exitoso.
+- Error permanente del gateway → `DISCARDED` sin reintentar.
+- N fallos consecutivos → circuito abierto y el worker no consume intentos.
 - Dos workers concurrentes sobre el mismo lote → cada fila se procesa una sola vez.
 - Notificación ruteada a un canal sin renderer → la aplicación no arranca.
+- Consulta de historial de una empresa → nunca devuelve filas de otra.
 
 ## Herramientas
 
@@ -41,8 +46,8 @@ void allowsCriticalNotificationsEvenWhenTheDailyQuotaIsExhausted()
 - `Clock` inyectado como puerto: nada de `LocalDateTime.now()` dentro del dominio,
   así los tests de cupo diario y backoff son deterministas.
 - Tests de dominio y políticas: unitarios, sin contexto de Spring.
-- Tests de persistencia y concurrencia: `@SpringBootTest` contra el Postgres local
-  (perfil `test`, base dedicada). No hay Docker, así que no uses Testcontainers.
+- Tests de persistencia y concurrencia: `@SpringBootTest` con Testcontainers.
+  `SKIP LOCKED` no existe en H2, así que esos tests necesitan Postgres real.
 
 ## Cobertura
 

@@ -8,7 +8,7 @@ alwaysApply: false
 
 ## Idioma y tono
 
-Castellano, lenguaje natural, en primera persona del plural ("decidimos", "asumimos").
+Castellano, lenguaje natural, en primera persona del singular ("decidí", "asumí").
 Escribí para alguien que no leyó el código: nada de jerga interna ni nombres de clase
 sin explicar qué hacen.
 

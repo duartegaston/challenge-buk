@@ -58,12 +58,15 @@ Un `COUNT(*)` por envío tiene carrera: dos requests concurrentes leen el mismo 
 y las dos pasan. Contador con upsert, atómico y O(1):
 
 ```sql
-INSERT INTO notification_daily_counter (recipient_id, usage_date, sent_count)
-VALUES (:recipientId, :date, 1)
-ON CONFLICT (recipient_id, usage_date)
+INSERT INTO notification_daily_counter (company_id, recipient_id, usage_date, sent_count)
+VALUES (:companyId, :recipientId, :usageDate, 1)
+ON CONFLICT (company_id, recipient_id, usage_date)
 DO UPDATE SET sent_count = notification_daily_counter.sent_count + 1
 RETURNING sent_count;
 ```
+
+`usage_date` lo calcula el dominio como `LocalDate` en la zona de la empresa, nunca
+con `current_date` de Postgres, que usa la zona del servidor.
 
 Si el valor devuelto supera el cupo, la notificación se marca `SUPPRESSED` y la
 transacción revierte el incremento del contador para no "gastar" cupo con algo
@@ -72,16 +75,37 @@ que no se envió.
 ## Consultas de listado
 
 Proyección a `record`, nunca entidad con relaciones perezosas que después se tocan
-en la vista:
+en la vista. Y siempre con `company_id` en el `WHERE`:
 
 ```java
 @Query("""
-        SELECT new cl.buk.notifications.web.DeliveryRow(d.id, d.notificationCode, d.recipientEmail,
-                                                        d.channel, d.status, d.requestedAt, d.sentAt)
-        FROM DeliveryEntity d WHERE (:code IS NULL OR d.notificationCode = :code)
+        SELECT new cl.buk.notifications.audit.DeliveryRow(d.id, d.notificationCode, d.recipientEmail,
+                                                          d.channel, d.status, d.requestedAt, d.sentAt)
+        FROM DeliveryEntity d
+        WHERE d.companyId = :companyId AND (:code IS NULL OR d.notificationCode = :code)
         """)
-Page<DeliveryRow> search(String code, Pageable pageable);
+Page<DeliveryRow> search(UUID companyId, String code, Pageable pageable);
 ```
+
+## Archivado
+
+El outbox y la bitácora tienen ciclos de vida opuestos: el outbox querés que esté
+casi vacío, la bitácora crece sin parar. Un job mueve las filas terminales viejas a
+`notification_delivery_archive` en lotes acotados:
+
+```sql
+WITH moved AS (
+    DELETE FROM notification_delivery
+    WHERE id IN (SELECT id FROM notification_delivery
+                 WHERE status IN ('SENT','DISCARDED','SUPPRESSED') AND requested_at < :cutoff
+                 LIMIT :batch)
+    RETURNING *
+)
+INSERT INTO notification_delivery_archive SELECT ... FROM moved;
+```
+
+Hacerlo en lotes y no de una: un `DELETE` de millones de filas toma locks largos y
+genera un WAL enorme.
 
 ## Payload
 

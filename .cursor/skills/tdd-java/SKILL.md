@@ -63,17 +63,25 @@ assertThat(gateway.sentMessages()).hasSize(pendingCount);
 
 Requiere Postgres real: `SKIP LOCKED` no existe en H2.
 
-## Integración sin Docker
+## Integración con Testcontainers
 
-Perfil `test` apuntando a una base local dedicada (`notifications_test`), Flyway
-corriendo las mismas migraciones y limpieza entre tests. En un pipeline real esto
-sería Testcontainers; se documenta como tal.
+Un contenedor por clase base reutilizado por todos los tests de integración, con
+Flyway corriendo las mismas migraciones que producción:
 
 ```java
 @SpringBootTest
-@ActiveProfiles("test")
-@Sql(scripts = "/sql/clean.sql", executionPhase = BEFORE_TEST_METHOD)
+@Testcontainers
+abstract class PostgresIntegrationTest {
+
+    // Estático y compartido: levantar un contenedor por test multiplica el tiempo del build
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+}
 ```
+
+`@ServiceConnection` (Boot 3.1+) configura el datasource solo; no hace falta
+`@DynamicPropertySource`.
 
 ## Cobertura
 
