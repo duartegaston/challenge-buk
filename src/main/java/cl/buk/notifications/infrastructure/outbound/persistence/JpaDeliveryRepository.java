@@ -9,8 +9,11 @@ import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -93,6 +96,12 @@ class JpaDeliveryRepository implements DeliveryRepository {
     @Transactional(readOnly = true)
     public Optional<Delivery> findById(DeliveryId id) {
         return deliveries.findById(id.value()).map(this::toDomain);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Delivery> lockPending(Instant now, int batchSize) {
+        return deliveries.lockPendingBatch(now, batchSize).stream().map(this::toDomain).toList();
     }
 
     private Delivery toDomain(DeliveryEntity entity) {
