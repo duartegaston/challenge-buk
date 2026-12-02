@@ -8,6 +8,7 @@ import cl.buk.notifications.domain.channel.ChannelRenderer;
 import cl.buk.notifications.domain.channel.email.EmailContentRegistry;
 import cl.buk.notifications.domain.channel.email.EmailContentRenderer;
 import cl.buk.notifications.domain.channel.email.EmailRenderer;
+import cl.buk.notifications.domain.policy.DeliveryCircuitBreaker;
 import cl.buk.notifications.domain.policy.FailureClassifier;
 import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.policy.RoutingPolicy;
@@ -78,6 +79,12 @@ class NotificationConfiguration {
     }
 
     @Bean
+    DeliveryCircuitBreaker deliveryCircuitBreaker(NotificationProperties properties) {
+        NotificationProperties.CircuitBreaker breaker = properties.circuitBreaker();
+        return new DeliveryCircuitBreaker(breaker.failureThreshold(), breaker.cooldown());
+    }
+
+    @Bean
     DrainPendingDeliveries drainPendingDeliveries(
             DeliveryRepository deliveries,
             RecipientResolver recipients,
@@ -86,6 +93,7 @@ class NotificationConfiguration {
             EmailGateway gateway,
             FailureClassifier failures,
             RetryPolicy retries,
+            DeliveryCircuitBreaker breaker,
             ObjectMapper json,
             Clock clock,
             NotificationProperties properties) {
@@ -97,6 +105,7 @@ class NotificationConfiguration {
                 gateway,
                 failures,
                 retries,
+                breaker,
                 json,
                 clock,
                 properties.worker().batchSize());

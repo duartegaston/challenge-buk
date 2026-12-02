@@ -18,6 +18,7 @@ import cl.buk.notifications.domain.delivery.DeliveryOutcome;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.FailureKind;
 import cl.buk.notifications.domain.delivery.NewDelivery;
+import cl.buk.notifications.domain.policy.DeliveryCircuitBreaker;
 import cl.buk.notifications.domain.policy.FailureClassifier;
 import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
@@ -202,11 +203,50 @@ class DrainPendingDeliveriesTest {
         assertThat(gateway.sentMessages()).isEmpty();
     }
 
+    @Test
+    @DisplayName("con el circuito abierto el worker no consume intentos")
+    void doesNotConsumeAttemptsWhileTheCircuitIsOpen() {
+        Delivery first = register("first");
+        Delivery second = register("second");
+        DrainPendingDeliveries drain = drain(TEN, MAX_ATTEMPTS, new DeliveryCircuitBreaker(ONE, Duration.ofMinutes(5)));
+        gateway.failNext(PROVIDER_DOWN);
+
+        assertThat(drain.drainOnce()).isEqualTo(ONE);
+        assertThat(deliveries.findById(first.id()).orElseThrow().attempts()).isEqualTo(ONE);
+        assertThat(deliveries.findById(second.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.PENDING);
+            assertThat(delivery.attempts()).isZero();
+        });
+
+        assertThat(drain.drainOnce()).isZero();
+        assertThat(deliveries.findById(first.id()).orElseThrow().attempts()).isEqualTo(ONE);
+        assertThat(deliveries.findById(second.id()).orElseThrow().attempts()).isZero();
+        assertThat(gateway.sentMessages()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("un error permanente no abre el circuito")
+    void doesNotOpenTheCircuitOnAPermanentFailure() {
+        Delivery first = register("bad-address");
+        Delivery second = register("another-bad-address");
+        DrainPendingDeliveries drain = drain(TEN, MAX_ATTEMPTS, new DeliveryCircuitBreaker(ONE, Duration.ofMinutes(5)));
+        gateway.failNext(INVALID_MAILBOX, BAD_REQUEST, null);
+        gateway.failNext(INVALID_MAILBOX, BAD_REQUEST, null);
+
+        assertThat(drain.drainOnce()).isEqualTo(2);
+        assertThat(deliveries.findById(first.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.DISCARDED);
+        assertThat(deliveries.findById(second.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.DISCARDED);
+    }
+
     private DrainPendingDeliveries drain(int batchSize) {
         return drain(batchSize, MAX_ATTEMPTS);
     }
 
     private DrainPendingDeliveries drain(int batchSize, int maxAttempts) {
+        return drain(batchSize, maxAttempts, new DeliveryCircuitBreaker(100, Duration.ofMinutes(1)));
+    }
+
+    private DrainPendingDeliveries drain(int batchSize, int maxAttempts, DeliveryCircuitBreaker breaker) {
         return new DrainPendingDeliveries(
                 deliveries,
                 id -> Optional.of(new Recipient(id, COMPANY, CAMILA_NAME, CAMILA_EMAIL, ZoneId.of("America/Santiago"))),
@@ -215,6 +255,7 @@ class DrainPendingDeliveriesTest {
                 gateway,
                 new FailureClassifier(),
                 new RetryPolicy(INITIAL_DELAY, MAX_DELAY, 0, maxAttempts, new Random(1)),
+                breaker,
                 json(),
                 clock,
                 batchSize);

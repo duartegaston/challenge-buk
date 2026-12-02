@@ -22,7 +22,8 @@ public record NotificationProperties(
         @NotNull Map<Channel, Boolean> enabledChannels,
         @NotEmpty Map<NotificationCategory, Map<Urgency, List<Channel>>> routes,
         @NotNull @Valid Worker worker,
-        @NotNull @Valid Retry retry) {
+        @NotNull @Valid Retry retry,
+        @NotNull @Valid CircuitBreaker circuitBreaker) {
 
     public record Worker(@Positive int batchSize, @NotNull Duration pollInterval, @Positive int maxAttempts) {
 
@@ -49,6 +50,17 @@ public record NotificationProperties(
             }
             if (maxDelay == null || maxDelay.compareTo(initialDelay) < 0) {
                 throw new IllegalArgumentException(MAX_DELAY);
+            }
+        }
+    }
+
+    public record CircuitBreaker(@Positive int failureThreshold, @NotNull Duration cooldown) {
+
+        private static final String COOLDOWN = "circuit breaker cooldown must be positive";
+
+        public CircuitBreaker {
+            if (cooldown == null || cooldown.isZero() || cooldown.isNegative()) {
+                throw new IllegalArgumentException(COOLDOWN);
             }
         }
     }

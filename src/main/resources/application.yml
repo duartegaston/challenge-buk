@@ -49,6 +49,9 @@ notifications:
     initial-delay: 1s
     max-delay: 5m
     jitter: 0.2
+  circuit-breaker:
+    failure-threshold: 5
+    cooldown: 30s
   # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
   email:
     provider: fake

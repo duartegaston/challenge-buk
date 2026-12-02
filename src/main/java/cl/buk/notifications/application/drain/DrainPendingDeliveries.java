@@ -11,6 +11,7 @@ import cl.buk.notifications.domain.channel.email.EmailMessage;
 import cl.buk.notifications.domain.channel.email.GatewayResult;
 import cl.buk.notifications.domain.delivery.Delivery;
 import cl.buk.notifications.domain.delivery.FailureKind;
+import cl.buk.notifications.domain.policy.DeliveryCircuitBreaker;
 import cl.buk.notifications.domain.policy.FailureClassifier;
 import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
@@ -52,6 +53,7 @@ public class DrainPendingDeliveries {
     private final EmailGateway gateway;
     private final FailureClassifier failures;
     private final RetryPolicy retries;
+    private final DeliveryCircuitBreaker breaker;
     private final ObjectMapper json;
     private final Clock clock;
     private final int batchSize;
@@ -64,6 +66,7 @@ public class DrainPendingDeliveries {
             EmailGateway gateway,
             FailureClassifier failures,
             RetryPolicy retries,
+            DeliveryCircuitBreaker breaker,
             ObjectMapper json,
             Clock clock,
             int batchSize) {
@@ -77,6 +80,7 @@ public class DrainPendingDeliveries {
         this.gateway = gateway;
         this.failures = failures;
         this.retries = retries;
+        this.breaker = breaker;
         this.json = json;
         this.clock = clock;
         this.batchSize = batchSize;
@@ -85,19 +89,29 @@ public class DrainPendingDeliveries {
     @Transactional
     public int drainOnce() {
         Instant now = clock.instant();
-        List<Delivery> batch = deliveries.lockPending(now, batchSize);
-        for (Delivery delivery : batch) {
-            attempt(delivery, now);
+        if (breaker.isOpen(now)) {
+            return 0;
         }
-        return batch.size();
+        List<Delivery> batch = deliveries.lockPending(now, batchSize);
+        int attempted = 0;
+        for (Delivery delivery : batch) {
+            if (breaker.isOpen(now)) {
+                break;
+            }
+            attempt(delivery, now);
+            attempted++;
+        }
+        return attempted;
     }
 
     private void attempt(Delivery delivery, Instant now) {
         try {
             EmailMessage message = render(delivery);
             switch (gateway.send(message)) {
-                case GatewayResult.Success success ->
-                        deliveries.update(delivery.sent(success.providerMessageId(), now));
+                case GatewayResult.Success success -> {
+                    breaker.recordSuccess();
+                    deliveries.update(delivery.sent(success.providerMessageId(), now));
+                }
                 case GatewayResult.Failure failure -> recordFailure(delivery, failure, now);
             }
         } catch (DeliveryNotRenderableException exception) {
@@ -115,6 +129,9 @@ public class DrainPendingDeliveries {
         Delivery updated = next
                 .map(when -> delivery.failed(kind, failure.error(), when))
                 .orElseGet(() -> delivery.discarded(kind, failure.error()));
+        if (kind != FailureKind.PERMANENT) {
+            breaker.recordFailure(now);
+        }
         log.warn("delivery {} was not sent ({})", delivery.id().value(), kind);
         deliveries.update(updated);
     }
