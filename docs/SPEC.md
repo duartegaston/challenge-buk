@@ -1,10 +1,10 @@
 # SPEC - Central de Notificaciones (Challenge Buk)
 
 Contexto técnico completo del challenge. Es la fuente de verdad del proyecto: toda
-decisión vive acá con sus alternativas y su costo. El documento de entrega
-(`docs/solucion.md`, máximo 5 páginas, con la estructura de la Plantilla Técnica
-2.0) se escribe a partir de este archivo. La copia que se exporta a PDF está en
-[Google Docs](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit).
+decisión vive acá con sus alternativas y su costo. La entrega escrita es el
+[Google Doc](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit)
+(máximo 5 páginas, Plantilla Técnica 2.0). `docs/solucion.md` y `docs/demo.md`
+se escriben en local y están en `.gitignore`.
 
 ---
 
@@ -381,7 +381,7 @@ anti-spam: queda registrado para poder responder *por qué no* le llegó.
 
 ## 7. Decisiones
 
-Las que un revisor necesita ver desarrolladas están en `docs/solucion.md`.
+Las que un revisor necesita ver desarrolladas están en el Google Doc.
 El catálogo completo:
 
 | # | Decisión | Alternativas descartadas | Costo aceptado |

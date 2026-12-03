@@ -98,8 +98,8 @@ Al terminar: la parte 1 está completa y demostrable por test.
 
 La entrega escrita es la [Plantilla Técnica 2.0](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit): 1 página de requisitos, 3 de solución (descripción, arquitectura, infraestructura, limitaciones y la tabla requisito → cómo se satisface) y 1 de riesgos. El índice de la plantilla numera riesgos otra vez como "2"; en el documento va como sección 3.
 
-- La fuente que se itera con el código es `docs/solucion.md`.
-- La copia de entrega es el Google Doc de arriba, en la raíz de Drive. Se llena en la fase 8 a partir de ese markdown. Los diagramas van como imagen, porque Docs no renderiza Mermaid.
+- `docs/solucion.md` y `docs/demo.md` se escriben en local y están en `.gitignore`. No se suben.
+- La copia de entrega es el Google Doc de arriba, en la raíz de Drive. Se llena a partir de ese markdown. Los diagramas van como imagen, porque Docs no renderiza Mermaid.
 - Al cierre, Gaston exporta ese Doc a PDF. El PDF no se versiona en el repo.
 
 ## Fase 9 - Opcional

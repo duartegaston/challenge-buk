@@ -4,10 +4,81 @@ Mini central de notificaciones para el caso técnico de Buk: los equipos declara
 *qué pasó* y la central decide por qué canal avisar, controla el spam, entrega el
 mensaje y deja un registro auditable de todo, incluso de lo que decidió no enviar.
 
-- Documento de entrega: [`docs/solucion.md`](docs/solucion.md)
-- Guion de la demo: [`docs/demo.md`](docs/demo.md)
 - Contexto, decisiones y modelo de datos: [`docs/SPEC.md`](docs/SPEC.md)
 - Plan de trabajo por fases: [`docs/PLAN.md`](docs/PLAN.md)
+
+## Arquitectura
+
+El llamado nunca toca al proveedor. Entre la transacción de negocio y SendGrid
+solo hay una fila en Postgres. La web y el módulo del equipo entran por el mismo
+punto.
+
+```mermaid
+flowchart TB
+    subgraph Monolito["Monolito Buk (una instancia EC2 de N)"]
+        direction TB
+        Teams["Módulos de los equipos<br/>(nómina, encuestas, beneficios)"]
+        Web["infrastructure/inbound<br/>REST + UI Thymeleaf"]
+        subgraph Hub["Central de notificaciones"]
+            Dispatch["application/send<br/>SendNotification"]
+            Catalog["domain/catalog<br/>definiciones (1.1)"]
+            Policy["domain/policy<br/>routing · anti-spam<br/>reintentos · breaker"]
+            Worker["application/drain<br/>DrainPendingDeliveries"]
+            Channel["domain/channel<br/>contrato de canal"]
+            History["application/history<br/>SearchDeliveryHistory"]
+            Archive["application/archive<br/>ArchiveTerminalDeliveries"]
+        end
+    end
+
+    DB[("PostgreSQL<br/>notification_delivery<br/>notification_daily_counter<br/>notification_delivery_archive")]
+    SG["Proveedor de correo<br/>(SendGrid o el fake de la demo)"]
+
+    Teams -->|"send(recipientId, payload)"| Dispatch
+    Web -->|"POST /api/v1/notifications/birthday"| Dispatch
+    Dispatch --> Catalog
+    Dispatch --> Policy
+    Dispatch -->|"insert PENDING o SUPPRESSED<br/>(transacción del caller)"| DB
+    Worker -->|"SELECT ... FOR UPDATE SKIP LOCKED"| DB
+    Worker --> Policy
+    Worker --> Channel
+    Worker -->|"EmailGateway"| SG
+    Web --> History
+    History -->|"delivery + archive"| DB
+    Archive -->|"mueve terminales viejas"| DB
+```
+
+## Infraestructura
+
+No hay un proceso worker aparte ni un broker. Cada instancia hace de web y de
+worker. Lo único compartido es Postgres, y el techo de salida es
+`instancias × batch-size / poll-interval`.
+
+```mermaid
+flowchart LR
+    Browser["Navegador<br/>/history · /outbox"]
+    Caller["Clientes de la API<br/>(módulos del monolito)"]
+
+    subgraph Cluster["Cluster EC2 detrás del balanceador"]
+        direction TB
+        A["Instancia 1<br/>web + worker + archivado"]
+        B["Instancia 2<br/>web + worker + archivado"]
+        N["Instancia N<br/>..."]
+    end
+
+    DB[("PostgreSQL<br/>outbox · cupo · archivo")]
+    SG["SendGrid<br/>HTTPS saliente"]
+
+    Browser --> Cluster
+    Caller --> Cluster
+    A -->|"JDBC"| DB
+    B -->|"JDBC"| DB
+    N -->|"JDBC"| DB
+    A --> SG
+    B --> SG
+    N --> SG
+```
+
+La secuencia del envío y el modelo de datos están en [`docs/SPEC.md`](docs/SPEC.md).
 
 ## Requisitos
 

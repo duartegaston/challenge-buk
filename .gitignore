@@ -38,3 +38,7 @@ nbdist/
 ### Credenciales: la API key de SendGrid nunca va al repo ###
 **/application-local.yml
 **/application-secrets.yml
+
+### Entrega escrita: se itera en local y sale por el Doc, no por el repo ###
+docs/solucion.md
+docs/demo.md
