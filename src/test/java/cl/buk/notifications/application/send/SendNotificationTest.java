@@ -372,6 +372,11 @@ class SendNotificationTest {
         }
 
         @Override
+        public int archiveTerminal(Instant cutoff, int batchSize) {
+            return 0;
+        }
+
+        @Override
         public void update(Delivery delivery) {
             String key = byKey.entrySet().stream()
                     .filter(entry -> entry.getValue().id().equals(delivery.id()))

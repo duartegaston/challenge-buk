@@ -2,7 +2,9 @@ package cl.buk.notifications.infrastructure.outbound.persistence;
 
 import cl.buk.notifications.domain.catalog.NotificationCode;
 import cl.buk.notifications.domain.catalog.RecipientId;
+import cl.buk.notifications.domain.channel.Channel;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.DeliveryFilter;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
@@ -11,15 +13,14 @@ import cl.buk.notifications.domain.delivery.DeliveryView;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.criteria.Predicate;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.jpa.domain.Specification;
+import jakarta.persistence.Query;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,11 +36,46 @@ class JpaDeliveryRepository implements DeliveryRepository {
                 id, company_id, notification_code, category, urgency, recipient_id,
                 recipient_email, channel, status, idempotency_key, payload, attempts,
                 suppression_reason, requested_at, next_attempt_at)
-            VALUES (
+            SELECT
                 :id, :companyId, :notificationCode, :category, :urgency, :recipientId,
                 :recipientEmail, :channel, :status, :idempotencyKey, CAST(:payload AS jsonb), 0,
-                :suppressionReason, :requestedAt, :nextAttemptAt)
+                :suppressionReason, :requestedAt, :nextAttemptAt
+            WHERE NOT EXISTS (
+                SELECT 1 FROM notification_delivery_archive
+                WHERE idempotency_key = :idempotencyKey)
             ON CONFLICT (idempotency_key) DO NOTHING
+            """;
+
+    private static final String ARCHIVE_TERMINAL = """
+            WITH candidates AS (
+                SELECT id
+                FROM notification_delivery
+                WHERE status IN ('SENT', 'DISCARDED', 'SUPPRESSED')
+                  AND requested_at < :cutoff
+                ORDER BY requested_at, id
+                LIMIT :batchSize
+                FOR UPDATE SKIP LOCKED
+            ),
+            moved AS (
+                DELETE FROM notification_delivery AS delivery
+                USING candidates
+                WHERE delivery.id = candidates.id
+                RETURNING delivery.id, delivery.company_id, delivery.notification_code,
+                          delivery.recipient_id, delivery.recipient_email, delivery.channel,
+                          delivery.status, delivery.suppression_reason, delivery.idempotency_key,
+                          delivery.requested_at, delivery.sent_at
+            )
+            INSERT INTO notification_delivery_archive (
+                id, company_id, notification_code, recipient_id, recipient_email,
+                channel, status, suppression_reason, idempotency_key, requested_at, sent_at)
+            SELECT id, company_id, notification_code, recipient_id, recipient_email,
+                   channel, status, suppression_reason, idempotency_key, requested_at, sent_at
+            FROM moved
+            """;
+
+    private static final String HISTORY_COLUMNS = """
+            id, company_id, notification_code, recipient_id, recipient_email,
+            channel, status, suppression_reason, requested_at, sent_at
             """;
 
     private final DeliveryJpaRepository deliveries;
@@ -114,60 +150,125 @@ class JpaDeliveryRepository implements DeliveryRepository {
     @Override
     @Transactional(readOnly = true)
     public DeliveryPage search(DeliveryFilter filter) {
-        var page = deliveries.findAll(matching(filter), PageRequest.of(filter.page(), filter.size()));
-        return new DeliveryPage(
-                page.getContent().stream().map(JpaDeliveryRepository::toView).toList(),
-                page.getTotalElements(),
-                filter.page(),
-                filter.size());
+        String union = historyUnion(filter);
+        long total = ((Number) bind(entityManager.createNativeQuery("SELECT count(*) FROM (" + union + ") history"), filter)
+                .getSingleResult()).longValue();
+        List<DeliveryView> items = total == 0
+                ? List.of()
+                : rows(bind(entityManager.createNativeQuery(
+                        "SELECT * FROM (" + union + ") history ORDER BY requested_at DESC, id DESC LIMIT :limit OFFSET :offset"),
+                filter)
+                .setParameter("limit", filter.size())
+                .setParameter("offset", (long) filter.page() * filter.size()));
+        return new DeliveryPage(items, total, filter.page(), filter.size());
+    }
+
+    @Override
+    @Transactional
+    public int archiveTerminal(Instant cutoff, int batchSize) {
+        return entityManager.createNativeQuery(ARCHIVE_TERMINAL)
+                .setParameter("cutoff", cutoff)
+                .setParameter("batchSize", batchSize)
+                .executeUpdate();
     }
 
     /**
-     * La página y el conteo salen de la misma fila, sin relaciones.
-     * El {@code ORDER BY} no va en el conteo: Postgres no lo necesita y
-     * Hibernate arma esa consulta con otro tipo de resultado.
+     * La misma consulta sobre las dos tablas. El predicado va en cada rama
+     * para que Postgres use el índice de auditoría de cada una.
      */
-    private static Specification<DeliveryEntity> matching(DeliveryFilter filter) {
-        return (root, query, builder) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            predicates.add(builder.equal(root.get("companyId"), filter.companyId()));
-            if (filter.recipientId() != null) {
-                predicates.add(builder.equal(root.get("recipientId"), filter.recipientId().value()));
-            }
-            if (filter.notificationCode() != null) {
-                predicates.add(builder.equal(root.get("notificationCode"), filter.notificationCode().value()));
-            }
-            if (filter.channel() != null) {
-                predicates.add(builder.equal(root.get("channel"), filter.channel()));
-            }
-            if (filter.status() != null) {
-                predicates.add(builder.equal(root.get("status"), filter.status()));
-            }
-            if (filter.requestedFrom() != null) {
-                predicates.add(builder.greaterThanOrEqualTo(root.get("requestedAt"), filter.requestedFrom()));
-            }
-            if (filter.requestedTo() != null) {
-                predicates.add(builder.lessThan(root.get("requestedAt"), filter.requestedTo()));
-            }
-            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                query.orderBy(builder.desc(root.get("requestedAt")), builder.desc(root.get("id")));
-            }
-            return builder.and(predicates.toArray(Predicate[]::new));
-        };
+    private static String historyUnion(DeliveryFilter filter) {
+        String where = historyWhere(filter);
+        return "SELECT " + HISTORY_COLUMNS + " FROM notification_delivery" + where
+                + " UNION ALL SELECT " + HISTORY_COLUMNS + " FROM notification_delivery_archive" + where;
     }
 
-    private static DeliveryView toView(DeliveryEntity entity) {
+    private static String historyWhere(DeliveryFilter filter) {
+        StringBuilder where = new StringBuilder(" WHERE company_id = :companyId");
+        if (filter.recipientId() != null) {
+            where.append(" AND recipient_id = :recipientId");
+        }
+        if (filter.notificationCode() != null) {
+            where.append(" AND notification_code = :notificationCode");
+        }
+        if (filter.channel() != null) {
+            where.append(" AND channel = :channel");
+        }
+        if (filter.status() != null) {
+            where.append(" AND status = :status");
+        }
+        if (filter.requestedFrom() != null) {
+            where.append(" AND requested_at >= :requestedFrom");
+        }
+        if (filter.requestedTo() != null) {
+            where.append(" AND requested_at < :requestedTo");
+        }
+        return where.toString();
+    }
+
+    private static Query bind(Query query, DeliveryFilter filter) {
+        query.setParameter("companyId", filter.companyId());
+        if (filter.recipientId() != null) {
+            query.setParameter("recipientId", filter.recipientId().value());
+        }
+        if (filter.notificationCode() != null) {
+            query.setParameter("notificationCode", filter.notificationCode().value());
+        }
+        if (filter.channel() != null) {
+            query.setParameter("channel", filter.channel().name());
+        }
+        if (filter.status() != null) {
+            query.setParameter("status", filter.status().name());
+        }
+        if (filter.requestedFrom() != null) {
+            query.setParameter("requestedFrom", filter.requestedFrom());
+        }
+        if (filter.requestedTo() != null) {
+            query.setParameter("requestedTo", filter.requestedTo());
+        }
+        return query;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<DeliveryView> rows(Query query) {
+        List<Object[]> rows = query.getResultList();
+        return rows.stream().map(JpaDeliveryRepository::toView).toList();
+    }
+
+    private static DeliveryView toView(Object[] row) {
         return new DeliveryView(
-                entity.getId(),
-                entity.getCompanyId(),
-                entity.getNotificationCode(),
-                entity.getRecipientId(),
-                entity.getRecipientEmail(),
-                entity.getChannel(),
-                entity.getStatus(),
-                entity.getSuppressionReason(),
-                entity.getRequestedAt(),
-                entity.getSentAt());
+                uuid(row[0]),
+                uuid(row[1]),
+                (String) row[2],
+                uuid(row[3]),
+                (String) row[4],
+                Channel.valueOf((String) row[5]),
+                DeliveryStatus.valueOf((String) row[6]),
+                (String) row[7],
+                instant(row[8]),
+                instant(row[9]));
+    }
+
+    private static UUID uuid(Object value) {
+        if (value instanceof UUID id) {
+            return id;
+        }
+        return UUID.fromString(value.toString());
+    }
+
+    private static Instant instant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Instant instant) {
+            return instant;
+        }
+        if (value instanceof OffsetDateTime time) {
+            return time.toInstant();
+        }
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toInstant();
+        }
+        throw new IllegalStateException("unexpected timestamp " + value.getClass().getName());
     }
 
     @Override

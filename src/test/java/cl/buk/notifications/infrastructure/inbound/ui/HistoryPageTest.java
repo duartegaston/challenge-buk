@@ -44,6 +44,7 @@ class HistoryPageTest extends PostgresIntegrationTest {
 
     @BeforeEach
     void cleanHistory() {
+        jdbc.update("DELETE FROM notification_delivery_archive");
         jdbc.update("DELETE FROM notification_delivery");
         jdbc.update("DELETE FROM notification_daily_counter");
     }

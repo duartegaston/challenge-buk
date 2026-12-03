@@ -1,6 +1,7 @@
 package cl.buk.notifications.infrastructure.config;
 
 import cl.buk.notifications.NotificationsApplication;
+import cl.buk.notifications.application.archive.ArchiveTerminalDeliveries;
 import cl.buk.notifications.application.drain.DrainPendingDeliveries;
 import cl.buk.notifications.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +28,8 @@ class DeliveryWorkerStartupTest extends PostgresIntegrationTest {
                 "--notifications.worker.poll-interval=1s")) {
             assertThat(context.getBean(DrainPendingDeliveries.class)).isNotNull();
             assertThat(context.getBean(DeliveryWorker.class)).isNotNull();
+            assertThat(context.getBean(ArchiveTerminalDeliveries.class)).isNotNull();
+            assertThat(context.getBean(DeliveryArchiveJob.class)).isNotNull();
         }
     }
 }

@@ -395,6 +395,11 @@ class DrainPendingDeliveriesTest {
         }
 
         @Override
+        public int archiveTerminal(Instant cutoff, int batchSize) {
+            return 0;
+        }
+
+        @Override
         public void update(Delivery delivery) {
             if (!byId.containsKey(delivery.id().value())) {
                 throw new IllegalArgumentException("unknown delivery " + delivery.id().value());
