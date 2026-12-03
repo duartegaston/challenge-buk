@@ -9,70 +9,89 @@ mensaje y deja un registro auditable de todo, incluso de lo que decidió no envi
 
 ## Arquitectura
 
-El llamado nunca toca al proveedor. Entre la transacción de negocio y SendGrid
-solo hay una fila en Postgres. La web y el módulo del equipo entran por el mismo
-punto.
+El camino principal baja en dos tiempos: primero `SendNotification` decide y deja
+una fila en Postgres dentro de la transacción del caller; después
+`DrainPendingDeliveries` toma esa fila y habla con el proveedor. Historial y
+archivado son laterales. Los módulos consumidores quedan afuera; la entrada REST/UI
+es parte de la central.
 
 ```mermaid
 flowchart TB
-    subgraph Monolito["Monolito Buk (una instancia EC2 de N)"]
+    Teams["Módulos consumidores<br/>(nómina, beneficios, …)<br/>llaman send en proceso"]
+
+    subgraph Hub["Central de notificaciones"]
         direction TB
-        Teams["Módulos de los equipos<br/>(nómina, encuestas, beneficios)"]
-        Web["infrastructure/inbound<br/>REST + UI Thymeleaf"]
-        subgraph Hub["Central de notificaciones"]
-            Dispatch["application/send<br/>SendNotification"]
-            Catalog["domain/catalog<br/>definiciones (1.1)"]
-            Policy["domain/policy<br/>routing · anti-spam<br/>reintentos · breaker"]
-            Worker["application/drain<br/>DrainPendingDeliveries"]
-            Channel["domain/channel<br/>contrato de canal"]
-            History["application/history<br/>SearchDeliveryHistory"]
-            Archive["application/archive<br/>ArchiveTerminalDeliveries"]
+
+        Inbound["Entrada<br/>REST + UI Thymeleaf"]
+
+        subgraph Sync["1. Alta — síncrona en la TX del caller"]
+            direction LR
+            Send["SendNotification"]
+            Catalog["Catalog<br/>definición + payload tipado"]
+            RouteQuota["Al encolar:<br/>routing + anti-spam"]
+            Send --> Catalog
+            Send --> RouteQuota
+        end
+
+        subgraph Async["2. Entrega — asíncrona por worker"]
+            direction LR
+            Drain["DrainPendingDeliveries"]
+            RetryBreaker["Al enviar:<br/>reintentos + circuit breaker"]
+            Channel["Channel<br/>render del mensaje"]
+            Drain --> RetryBreaker
+            Drain --> Channel
+        end
+
+        subgraph Side["3. Lectura y limpieza — consulta / job"]
+            direction LR
+            History["SearchDeliveryHistory"]
+            Archive["ArchiveTerminalDeliveries"]
         end
     end
 
-    DB[("PostgreSQL<br/>notification_delivery<br/>notification_daily_counter<br/>notification_delivery_archive")]
-    SG["Proveedor de correo<br/>(SendGrid o el fake de la demo)"]
+    DB[("PostgreSQL<br/>outbox · cupo · archivo")]
+    SG["EmailGateway<br/>SendGrid o fake"]
 
-    Teams -->|"send(recipientId, payload)"| Dispatch
-    Web -->|"POST /api/v1/notifications/birthday"| Dispatch
-    Dispatch --> Catalog
-    Dispatch --> Policy
-    Dispatch -->|"insert PENDING o SUPPRESSED<br/>(transacción del caller)"| DB
-    Worker -->|"SELECT ... FOR UPDATE SKIP LOCKED"| DB
-    Worker --> Policy
-    Worker --> Channel
-    Worker -->|"EmailGateway"| SG
-    Web --> History
-    History -->|"delivery + archive"| DB
+    Teams -->|"send(recipientId, payload)"| Send
+    Inbound -->|"POST /api/v1/notifications/…"| Send
+    Inbound --> History
+
+    RouteQuota -->|"insert PENDING o SUPPRESSED"| DB
+    Drain -->|"FOR UPDATE SKIP LOCKED"| DB
+    Channel --> SG
+    Drain -->|"actualiza estado"| DB
+    History -->|"lee delivery + archive"| DB
     Archive -->|"mueve terminales viejas"| DB
 ```
 
 ## Infraestructura
 
-No hay un proceso worker aparte ni un broker. Cada instancia hace de web y de
-worker. Lo único compartido es Postgres, y el techo de salida es
+No hay proceso worker aparte ni broker. Cada instancia atiende pedidos HTTP, drena
+la cola y archiva. Los módulos del monolito llaman `send` en el mismo proceso, no
+por el balanceador. Lo único compartido es Postgres. El techo de salida es
 `instancias × batch-size / poll-interval`.
 
 ```mermaid
 flowchart LR
     Browser["Navegador<br/>/history · /outbox"]
-    Caller["Clientes de la API<br/>(módulos del monolito)"]
+    Teams["Módulos del monolito<br/>send en proceso"]
 
-    subgraph Cluster["Cluster EC2 detrás del balanceador"]
-        direction TB
-        A["Instancia 1<br/>web + worker + archivado"]
-        B["Instancia 2<br/>web + worker + archivado"]
-        N["Instancia N<br/>..."]
+    subgraph Cluster["Cluster EC2"]
+        A["Instancia 1<br/>web + drain + archive"]
+        B["Instancia 2<br/>web + drain + archive"]
+        N["Instancia N<br/>…"]
     end
 
     DB[("PostgreSQL<br/>outbox · cupo · archivo")]
-    SG["SendGrid<br/>HTTPS saliente"]
+    SG["SendGrid"]
 
     Browser --> Cluster
-    Caller --> Cluster
-    A -->|"JDBC"| DB
-    B -->|"JDBC"| DB
-    N -->|"JDBC"| DB
+    Teams -.->|"mismo proceso"| A
+    Teams -.->|"mismo proceso"| B
+    Teams -.->|"mismo proceso"| N
+    A --> DB
+    B --> DB
+    N --> DB
     A --> SG
     B --> SG
     N --> SG
