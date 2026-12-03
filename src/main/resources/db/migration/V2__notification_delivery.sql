@@ -32,10 +32,10 @@ CREATE TABLE notification_delivery
 -- el worker es at least once y puede tomar la misma fila dos veces.
 CREATE UNIQUE INDEX ux_delivery_idempotency ON notification_delivery (idempotency_key);
 
--- El worker solo mira las PENDING. Indice parcial: la tabla crece con el historico
--- pero esta consulta no recorre las filas que ya salieron.
-CREATE INDEX ix_delivery_pending ON notification_delivery (next_attempt_at)
-    WHERE status = 'PENDING';
+-- La cola es PENDING y FAILED (reintento con next_attempt_at a futuro).
+-- El worker la toma cuando vence. Las terminales quedan fuera: son el historico.
+CREATE INDEX ix_delivery_due ON notification_delivery (next_attempt_at)
+    WHERE status IN ('PENDING', 'FAILED');
 
 -- Historial y auditoria. company_id va primero: toda lectura entra por la empresa.
 CREATE INDEX ix_delivery_audit ON notification_delivery (company_id, recipient_id, requested_at DESC);

@@ -20,8 +20,15 @@ public interface DeliveryRepository {
     Optional<Delivery> findById(DeliveryId id);
 
     /**
-     * Toma filas {@code PENDING} con intento vencido y las bloquea hasta que
-     * termine la transacción del caller. Dos instancias no pueden llevarse la misma fila.
+     * Toma filas {@code PENDING} o {@code FAILED} con el intento vencido y las
+     * bloquea hasta que termine la transacción del caller. {@code FAILED} sigue
+     * en la cola: es el reintento. Dos instancias no pueden llevarse la misma fila.
      */
     List<Delivery> lockPending(Instant now, int batchSize);
+
+    /**
+     * Persiste el resultado de un intento. Corre en la misma transacción que
+     * tomó la fila: el lock se suelta al hacer commit.
+     */
+    void update(Delivery delivery);
 }

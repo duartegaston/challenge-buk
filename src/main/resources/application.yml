@@ -39,9 +39,28 @@ notifications:
     CELEBRATION:
       NORMAL:
         - EMAIL
+  # Cada instancia hace poll. El techo de salida es batch-size / poll-interval.
+  worker:
+    enabled: true
+    batch-size: 50
+    poll-interval: 1s
+    max-attempts: 5
+  retry:
+    initial-delay: 1s
+    max-delay: 5m
+    jitter: 0.2
+  circuit-breaker:
+    failure-threshold: 5
+    cooldown: 30s
   # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
   email:
     provider: fake
+    from: notificaciones@buk.cl
+    sendgrid:
+      api-key: ${SENDGRID_API_KEY:}
+      base-url: https://api.sendgrid.com
+      connect-timeout: 2s
+      read-timeout: 5s
 
 ---
 # Perfil de demo: muestra el SQL para poder explicar en vivo que consultas se ejecutan.

@@ -3,6 +3,7 @@ package cl.buk.notifications.infrastructure.outbound.persistence;
 import cl.buk.notifications.domain.catalog.NotificationCategory;
 import cl.buk.notifications.domain.catalog.Urgency;
 import cl.buk.notifications.domain.channel.Channel;
+import cl.buk.notifications.domain.delivery.Delivery;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.FailureKind;
 import jakarta.persistence.Column;
@@ -161,5 +162,15 @@ class DeliveryEntity {
 
     Instant getSentAt() {
         return sentAt;
+    }
+
+    void applyOutcome(Delivery delivery) {
+        this.status = delivery.status();
+        this.attempts = delivery.attempts();
+        this.lastError = delivery.lastError();
+        this.failureKind = delivery.failureKind();
+        this.providerMessageId = delivery.providerMessageId();
+        this.nextAttemptAt = delivery.nextAttemptAt();
+        this.sentAt = delivery.sentAt();
     }
 }

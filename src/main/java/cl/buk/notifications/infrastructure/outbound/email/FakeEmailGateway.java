@@ -6,6 +6,7 @@ import cl.buk.notifications.domain.port.EmailGateway;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -23,13 +24,21 @@ public class FakeEmailGateway implements EmailGateway {
     private static final String MESSAGE_ID_PREFIX = "fake-";
 
     private final List<EmailMessage> sent = new CopyOnWriteArrayList<>();
-    private final Queue<String> upcomingFailures = new ConcurrentLinkedQueue<>();
+    private final Queue<InjectedFailure> upcomingFailures = new ConcurrentLinkedQueue<>();
+
+    public void clearInjectedFailures() {
+        upcomingFailures.clear();
+    }
 
     public void failNext(String error) {
+        failNext(error, GatewayResult.UNCLASSIFIED, null);
+    }
+
+    public void failNext(String error, int statusCode, Duration retryAfter) {
         if (error == null || error.isBlank()) {
             throw new IllegalArgumentException(FAILURE_REQUIRED);
         }
-        upcomingFailures.add(error);
+        upcomingFailures.add(new InjectedFailure(error, statusCode, retryAfter));
     }
 
     public List<EmailMessage> sentMessages() {
@@ -38,11 +47,14 @@ public class FakeEmailGateway implements EmailGateway {
 
     @Override
     public GatewayResult send(EmailMessage message) {
-        String error = upcomingFailures.poll();
-        if (error != null) {
-            return GatewayResult.failure(error);
+        InjectedFailure failure = upcomingFailures.poll();
+        if (failure != null) {
+            return GatewayResult.failure(failure.error(), failure.statusCode(), failure.retryAfter());
         }
         sent.add(message);
         return GatewayResult.success(MESSAGE_ID_PREFIX + sent.size());
+    }
+
+    private record InjectedFailure(String error, int statusCode, Duration retryAfter) {
     }
 }

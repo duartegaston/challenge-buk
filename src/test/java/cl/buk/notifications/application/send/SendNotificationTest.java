@@ -214,6 +214,16 @@ class SendNotificationTest {
             return List.of();
         }
 
+        @Override
+        public void update(Delivery delivery) {
+            String key = byKey.entrySet().stream()
+                    .filter(entry -> entry.getValue().id().equals(delivery.id()))
+                    .map(Map.Entry::getKey)
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("unknown delivery " + delivery.id().value()));
+            byKey.put(key, delivery);
+        }
+
         private List<Delivery> all() {
             return List.copyOf(byKey.values());
         }
