@@ -8,6 +8,7 @@ import cl.buk.notifications.domain.channel.ChannelRenderer;
 import cl.buk.notifications.domain.channel.email.EmailContentRegistry;
 import cl.buk.notifications.domain.channel.email.EmailContentRenderer;
 import cl.buk.notifications.domain.channel.email.EmailRenderer;
+import cl.buk.notifications.domain.policy.AntiSpamPolicy;
 import cl.buk.notifications.domain.policy.DeliveryCircuitBreaker;
 import cl.buk.notifications.domain.policy.FailureClassifier;
 import cl.buk.notifications.domain.policy.RetryPolicy;
@@ -51,6 +52,11 @@ class NotificationConfiguration {
     @Bean
     EmailRenderer emailRenderer(EmailContentRegistry contents) {
         return new EmailRenderer(contents);
+    }
+
+    @Bean
+    AntiSpamPolicy antiSpamPolicy(NotificationProperties properties) {
+        return new AntiSpamPolicy(properties.dailyQuotaPerRecipient());
     }
 
     @Bean
