@@ -24,6 +24,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,6 +40,8 @@ class DrainPendingDeliveriesPersistenceTest extends PostgresIntegrationTest {
     private static final Instant DUE = Instant.parse("2020-01-01T00:00:00Z");
     private static final String PAYLOAD = "{\"celebrationDate\":\"2026-12-02\"}";
     private static final String PROVIDER_DOWN = "provider down";
+    private static final int CONCURRENT_BATCH = 6;
+    private static final long WAIT_SECONDS = 10;
 
     @Autowired
     private DrainPendingDeliveries drain;
@@ -98,6 +105,41 @@ class DrainPendingDeliveriesPersistenceTest extends PostgresIntegrationTest {
         drain.drainOnce();
 
         assertThat(deliveries.findById(pending.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("dos workers sobre el mismo lote entregan cada fila una sola vez")
+    void twoConcurrentWorkersDeliverEachRowOnce() throws Exception {
+        for (int index = 0; index < CONCURRENT_BATCH; index++) {
+            register("concurrent-" + index);
+        }
+        int alreadySent = gateway.sentMessages().size();
+
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> first = pool.submit(() -> drainAfter(start));
+            Future<Integer> second = pool.submit(() -> drainAfter(start));
+            start.countDown();
+
+            int attempted = first.get(WAIT_SECONDS, TimeUnit.SECONDS) + second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+            assertThat(attempted).isEqualTo(CONCURRENT_BATCH);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(gateway.sentMessages()).hasSize(alreadySent + CONCURRENT_BATCH);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM notification_delivery WHERE status = 'SENT'", Integer.class))
+                .isEqualTo(CONCURRENT_BATCH);
+    }
+
+    private int drainAfter(CountDownLatch start) throws InterruptedException {
+        if (!start.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("the workers did not start");
+        }
+        return drain.drainOnce();
     }
 
     private Delivery register(String key) {

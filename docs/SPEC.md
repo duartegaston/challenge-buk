@@ -1,10 +1,10 @@
 # SPEC - Central de Notificaciones (Challenge Buk)
 
 Contexto técnico completo del challenge. Es la fuente de verdad del proyecto: toda
-decisión vive acá con sus alternativas y su costo. El documento de entrega
-(`docs/solucion.md`, máximo 5 páginas, con la estructura de la Plantilla Técnica
-2.0) se escribe a partir de este archivo. La copia que se exporta a PDF está en
-[Google Docs](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit).
+decisión vive acá con sus alternativas y su costo. La entrega escrita es el
+[Google Doc](https://docs.google.com/document/d/1nOd0RgSpoGKO0WstkzGj1uwPphFZFAERUOvVBVIKDjc/edit)
+(máximo 5 páginas, Plantilla Técnica 2.0). `docs/solucion.md` y `docs/demo.md`
+se escriben en local y están en `.gitignore`.
 
 ---
 
@@ -83,32 +83,76 @@ Hexagonal en un solo módulo Maven, con las tres capas a la vista: `domain`,
 
 ```mermaid
 flowchart TB
-    subgraph Monolito["Monolito Buk (una instancia EC2)"]
+    subgraph Monolito["Monolito Buk (una instancia EC2 de N)"]
         direction TB
         Teams["Módulos de los equipos<br/>(nómina, encuestas, beneficios)"]
+        Web["infrastructure/inbound<br/>REST + UI Thymeleaf"]
         subgraph Hub["Central de notificaciones"]
-            Catalog["domain/catalog<br/>definiciones (1.1)"]
             Dispatch["application/send<br/>SendNotification"]
-            Channel["domain/channel<br/>contrato de canal"]
+            Catalog["domain/catalog<br/>definiciones (1.1)"]
+            Policy["domain/policy<br/>routing · anti-spam<br/>reintentos · breaker"]
             Worker["application/drain<br/>DrainPendingDeliveries"]
+            Channel["domain/channel<br/>contrato de canal"]
+            History["application/history<br/>SearchDeliveryHistory"]
+            Archive["application/archive<br/>ArchiveTerminalDeliveries"]
         end
-        Web["infrastructure/inbound<br/>REST + UI"]
     end
 
     DB[("PostgreSQL<br/>notification_delivery<br/>notification_daily_counter<br/>notification_delivery_archive")]
-    SG["SendGrid"]
+    SG["Proveedor de correo<br/>(SendGrid o el fake de la demo)"]
 
     Teams -->|"send(recipientId, payload)"| Dispatch
+    Web -->|"POST /api/v1/notifications/birthday"| Dispatch
     Dispatch --> Catalog
-    Dispatch -->|"insert PENDING<br/>(transacción del caller)"| DB
+    Dispatch --> Policy
+    Dispatch -->|"insert PENDING o SUPPRESSED<br/>(transacción del caller)"| DB
     Worker -->|"SELECT ... FOR UPDATE SKIP LOCKED"| DB
+    Worker --> Policy
     Worker --> Channel
     Worker -->|"EmailGateway"| SG
-    Web --> DB
+    Web --> History
+    History -->|"delivery + archive"| DB
+    Archive -->|"mueve terminales viejas"| DB
 ```
 
 Qué mirar en el diagrama: `send()` nunca toca SendGrid. La única conexión entre la
-transacción de negocio y el proveedor externo es una fila en Postgres.
+transacción de negocio y el proveedor externo es una fila en Postgres. Las flechas
+que entran a la central son dos —el módulo del equipo y la capa web— y las dos pasan
+por el mismo `SendNotification`: ahí se resuelve el dolor de "la web notifica y la
+API no".
+
+### Infraestructura
+
+```mermaid
+flowchart LR
+    Browser["Navegador<br/>/history · /outbox"]
+    Caller["Clientes de la API<br/>(módulos del monolito)"]
+
+    subgraph Cluster["Cluster EC2 detrás del balanceador"]
+        direction TB
+        A["Instancia 1<br/>web + worker + archivado"]
+        B["Instancia 2<br/>web + worker + archivado"]
+        N["Instancia N<br/>..."]
+    end
+
+    DB[("PostgreSQL<br/>outbox · cupo · archivo")]
+    SG["SendGrid<br/>HTTPS saliente"]
+
+    Browser --> Cluster
+    Caller --> Cluster
+    A -->|"JDBC"| DB
+    B -->|"JDBC"| DB
+    N -->|"JDBC"| DB
+    A --> SG
+    B --> SG
+    N --> SG
+```
+
+Qué mirar: no hay proceso worker aparte. Cada instancia hace su propio poll cada
+`poll-interval`, y lo único que impide que dos se lleven la misma fila es
+`FOR UPDATE SKIP LOCKED` en Postgres. No hay broker, ni cache, ni scheduler central:
+el estado compartido es la base. El techo de salida del cluster es
+`instancias × batch-size / poll-interval`.
 
 ### Paquetes
 
@@ -211,28 +255,43 @@ sequenceDiagram
     T->>S: send(recipientId, payload)
     S->>S: valida tipo de payload
     S->>DB: resuelve destinatario (RecipientResolver)
-    S->>P: routing(categoría, urgencia) ∩ habilitados ∩ con renderer
+    S->>P: routing(categoría, urgencia) ∩ habilitados
     S->>P: cupo diario en la zona de la empresa (bypass si CRITICAL)
-    alt cupo disponible
+    alt cupo disponible y destinatario con email
         S->>DB: INSERT delivery PENDING (idempotency_key único)
     else cupo agotado
-        S->>DB: INSERT delivery SUPPRESSED + motivo
+        S->>DB: INSERT delivery SUPPRESSED + daily_quota
+    else destinatario sin email
+        S->>DB: INSERT delivery SUPPRESSED + missing_email
+    end
+    opt la clave ya existía (reintento idempotente)
+        S->>DB: devuelve la reserva de cupo de este intento
     end
     S-->>T: DispatchResult (no espera al proveedor)
 
     loop cada poll interval, en cada instancia
+        W->>W: ¿circuito abierto? entonces no drena
         W->>DB: SELECT ... FOR UPDATE SKIP LOCKED
         W->>W: renderiza contenido del canal
-        W->>SG: envía
-        alt ok
-            W->>DB: SENT + provider_message_id
-        else error transitorio o 429
-            W->>DB: FAILED + attempts + next_attempt_at (backoff + jitter)
-        else error permanente
-            W->>DB: DISCARDED + motivo (no reintenta)
+        alt no se puede renderizar
+            W->>DB: DISCARDED + motivo (sin llamar al proveedor)
+        else
+            W->>SG: envía
+            alt ok
+                W->>DB: SENT + provider_message_id
+            else error transitorio o 429
+                W->>DB: FAILED + attempts + next_attempt_at (backoff + jitter)
+            else error permanente
+                W->>DB: DISCARDED + motivo (no reintenta)
+            end
         end
     end
 ```
+
+Qué mirar: el `send()` termina en la primera mitad, contra la base. Todo lo que
+puede fallar por culpa del proveedor pasa en la segunda, en otra transacción y en
+otro momento, y cada rama deja escrito en la fila por qué terminó así. El envío
+ocurre con la fila bloqueada: ese lock es lo que impide que otra instancia la tome.
 
 ## 6. Modelo de datos
 
@@ -299,6 +358,12 @@ erDiagram
     NOTIFICATION_DELIVERY ||--o| NOTIFICATION_DELIVERY_ARCHIVE : "se archiva en"
 ```
 
+Qué mirar: `notification_delivery` es una sola fila haciendo tres trabajos —cola,
+idempotencia y auditoría— y por eso no hay tabla de eventos aparte. El archivo se
+lleva lo que hace falta para responder *a quién le avisaron y por qué no*, incluida
+la clave de idempotencia, pero no el payload: un correo archivado ya no se
+reconstruye.
+
 Índices:
 
 | Índice | Para qué |
@@ -316,7 +381,8 @@ anti-spam: queda registrado para poder responder *por qué no* le llegó.
 
 ## 7. Decisiones
 
-Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
+Las que un revisor necesita ver desarrolladas están en el Google Doc.
+El catálogo completo:
 
 | # | Decisión | Alternativas descartadas | Costo aceptado |
 |---|---|---|---|
@@ -353,7 +419,7 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 
 | Riesgo | Mitigación en la PoC | Qué haría en producción |
 |---|---|---|
-| El worker procesa dos veces (*at least once*) | Índice único de idempotencia y transición de estado condicional | Métrica de duplicados y alerta |
+| El worker procesa dos veces (*at least once*) | El envío corre con la fila bloqueada, así otra instancia no la toma. La clave única evita un segundo alta. Si el proceso muere entre la aceptación del proveedor y el commit, la fila sigue pendiente y puede salir de nuevo | Métrica de duplicados y alerta |
 | Varias instancias toman la misma fila | `FOR UPDATE SKIP LOCKED` + test de concurrencia | Igual, más métrica de lock contention |
 | Caída larga de SendGrid agota los reintentos | Circuit breaker que pausa el drenado y clasificación de errores | Resilience4j con métricas y alertas |
 | Rate limit del proveedor a 139 mails/s | El worker es el único punto de salida: el techo es `batchSize / pollInterval` | Rate limiter explícito y cola por prioridad |

@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DeliveryCircuitBreakerTest {
 
@@ -56,5 +57,16 @@ class DeliveryCircuitBreakerTest {
         breaker.recordFailure(NOW);
 
         assertThat(breaker.isOpen(NOW)).isFalse();
+    }
+
+    @Test
+    @DisplayName("un umbral o un cooldown vacíos dejarían el circuito sin efecto")
+    void rejectsAnImpossibleConfiguration() {
+        assertThatThrownBy(() -> new DeliveryCircuitBreaker(0, COOLDOWN))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("circuit breaker threshold must be positive");
+        assertThatThrownBy(() -> new DeliveryCircuitBreaker(THRESHOLD, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("circuit breaker cooldown must be positive");
     }
 }
