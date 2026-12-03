@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bandeja de salida</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body>
+<header class="top">
+    <a class="brand" th:href="@{/history}">Central de notificaciones</a>
+    <nav>
+        <a th:href="@{/history}">Historial</a>
+        <a th:href="@{/outbox}" aria-current="page">Bandeja de salida</a>
+    </nav>
+</header>
+<main>
+    <h1>Bandeja de salida</h1>
+    <p class="lead">Correos que aceptó el proveedor falso. Desde acá se inyecta el fallo del próximo envío para ver reintentos sin salir a la red.</p>
+
+    <p class="empty" th:if="${!available}">El proveedor activo no es el falso. Esta bandeja solo muestra lo que sale por la demo local.</p>
+
+    <form th:if="${available}" method="post" th:action="@{/outbox/failures}" class="actions">
+        <label>Fallo del próximo envío
+            <select name="kind">
+                <option value="TRANSIENT">Transitorio (503)</option>
+                <option value="PERMANENT">Permanente (400)</option>
+                <option value="RATE_LIMITED">Rate limit (429)</option>
+            </select>
+        </label>
+        <button type="submit">Inyectar fallo</button>
+    </form>
+
+    <p class="error" th:if="${!queued.isEmpty()}">
+        El próximo envío va a fallar:
+        <span th:text="${queued[0]}">provider down</span>
+        <span th:if="${queued.size() > 1}" th:text="'y ' + ${queued.size() - 1} + ' más'"></span>
+    </p>
+
+    <p class="empty" th:if="${available and messages.isEmpty()}">Todavía no salió ningún correo por el proveedor falso.</p>
+
+    <article class="mail" th:each="mail : ${messages}">
+        <h2 th:text="${mail.subject}">Asunto</h2>
+        <p>Para <span th:text="${mail.to}">ana@example.com</span></p>
+        <pre th:text="${mail.body}">cuerpo</pre>
+    </article>
+</main>
+</body>
+</html>
