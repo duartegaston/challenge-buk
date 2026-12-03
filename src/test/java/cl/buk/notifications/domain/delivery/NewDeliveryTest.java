@@ -51,6 +51,48 @@ class NewDeliveryTest {
                 .hasMessage("idempotency key is required");
     }
 
+    @Test
+    @DisplayName("sin empresa la fila quedaría fuera del alcance de cualquier consulta")
+    void rejectsADeliveryWithoutACompany() {
+        assertThatThrownBy(() -> new NewDelivery(
+                null,
+                BIRTHDAY,
+                NotificationCategory.CELEBRATION,
+                Urgency.NORMAL,
+                CAMILA,
+                "camila.rojas@example.com",
+                Channel.EMAIL,
+                DeliveryStatus.PENDING,
+                IDEMPOTENCY_KEY,
+                PAYLOAD,
+                null,
+                REQUESTED_AT,
+                REQUESTED_AT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("delivery is missing a required field");
+    }
+
+    @Test
+    @DisplayName("sin payload el worker no puede renderizar el mensaje")
+    void rejectsADeliveryWithoutAPayload() {
+        assertThatThrownBy(() -> new NewDelivery(
+                COMPANY_CHILE,
+                BIRTHDAY,
+                NotificationCategory.CELEBRATION,
+                Urgency.NORMAL,
+                CAMILA,
+                "camila.rojas@example.com",
+                Channel.EMAIL,
+                DeliveryStatus.PENDING,
+                IDEMPOTENCY_KEY,
+                " ",
+                null,
+                REQUESTED_AT,
+                REQUESTED_AT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("delivery payload is required");
+    }
+
     private static NewDelivery pending(Instant nextAttemptAt) {
         return new NewDelivery(
                 COMPANY_CHILE,

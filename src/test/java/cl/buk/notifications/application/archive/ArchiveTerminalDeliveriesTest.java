@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ArchiveTerminalDeliveriesTest {
 
@@ -35,6 +36,20 @@ class ArchiveTerminalDeliveriesTest {
         assertThat(archive.archiveOnce()).isZero();
         assertThat(repository.cutoff).isEqualTo(NOW.minus(RETENTION));
         assertThat(repository.batchSize).isEqualTo(BATCH_SIZE);
+    }
+
+    @Test
+    @DisplayName("sin retención ni lote el archivado se llevaría la cola entera")
+    void rejectsAnImpossibleConfiguration() {
+        RecordingRepository repository = new RecordingRepository();
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> new ArchiveTerminalDeliveries(repository, clock, Duration.ZERO, BATCH_SIZE))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("archive retention must be positive");
+        assertThatThrownBy(() -> new ArchiveTerminalDeliveries(repository, clock, RETENTION, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("archive batch size must be positive");
     }
 
     private static final class RecordingRepository implements DeliveryRepository {

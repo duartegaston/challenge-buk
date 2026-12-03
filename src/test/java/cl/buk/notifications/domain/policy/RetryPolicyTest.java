@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RetryPolicyTest {
 
@@ -70,6 +71,28 @@ class RetryPolicyTest {
     void honorsRetryAfterWhenTheProviderIsRateLimiting() {
         assertThat(next(NO_JITTER, FIVE_ATTEMPTS, fixed(0.5), 1, FailureKind.RATE_LIMITED, RETRY_AFTER))
                 .isEqualTo(NOW.plus(RETRY_AFTER));
+    }
+
+    @Test
+    @DisplayName("una configuración de reintentos imposible no arranca")
+    void rejectsAnImpossibleConfiguration() {
+        Random random = fixed(0.5);
+
+        assertThatThrownBy(() -> new RetryPolicy(Duration.ZERO, MAX, NO_JITTER, FIVE_ATTEMPTS, random))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retry initial delay must be positive");
+        assertThatThrownBy(() -> new RetryPolicy(MAX, INITIAL, NO_JITTER, FIVE_ATTEMPTS, random))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retry max delay must cover the initial delay");
+        assertThatThrownBy(() -> new RetryPolicy(INITIAL, MAX, 1.5, FIVE_ATTEMPTS, random))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retry jitter must be between 0 and 1");
+        assertThatThrownBy(() -> new RetryPolicy(INITIAL, MAX, NO_JITTER, 0, random))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("max attempts must be positive");
+        assertThatThrownBy(() -> new RetryPolicy(INITIAL, MAX, NO_JITTER, FIVE_ATTEMPTS, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("retry needs a random source");
     }
 
     private static Instant next(

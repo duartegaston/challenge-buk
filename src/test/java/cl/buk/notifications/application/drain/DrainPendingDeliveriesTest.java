@@ -24,6 +24,8 @@ import cl.buk.notifications.domain.policy.DeliveryCircuitBreaker;
 import cl.buk.notifications.domain.policy.FailureClassifier;
 import cl.buk.notifications.domain.policy.RetryPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
+import cl.buk.notifications.domain.port.EmailGateway;
+import cl.buk.notifications.domain.port.RecipientResolver;
 import cl.buk.notifications.infrastructure.outbound.email.FakeEmailGateway;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -50,6 +52,7 @@ import java.util.Random;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DrainPendingDeliveriesTest {
 
@@ -74,6 +77,8 @@ class DrainPendingDeliveriesTest {
     private static final int TOO_MANY_REQUESTS = 429;
     private static final int ONE = 1;
     private static final int TEN = 10;
+    private static final RecipientResolver RECIPIENTS = id ->
+            Optional.of(new Recipient(id, COMPANY, CAMILA_NAME, CAMILA_EMAIL, ZoneId.of("America/Santiago")));
 
     private final BirthNotification birthday = new BirthNotification();
     private final InMemoryDeliveryRepository deliveries = new InMemoryDeliveryRepository();
@@ -215,6 +220,92 @@ class DrainPendingDeliveriesTest {
     }
 
     @Test
+    @DisplayName("si el destinatario perdió el email, la fila se descarta con el motivo")
+    void discardsADeliveryWhoseRecipientHasNoEmail() {
+        Delivery pending = register("no-email", BirthNotification.CODE, null, PAYLOAD);
+
+        drain(TEN).drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
+            assertThat(delivery.lastError()).isEqualTo("missing_email");
+        });
+        assertThat(gateway.sentMessages()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("un payload que ya no se puede leer se descarta: reintentarlo daría el mismo error")
+    void discardsADeliveryWhosePayloadCannotBeRead() {
+        Delivery pending = register("broken-payload", BirthNotification.CODE, CAMILA_EMAIL, "{\"celebrationDate\":}");
+
+        drain(TEN).drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.PERMANENT);
+            assertThat(delivery.lastError()).isEqualTo("notification payload could not be read");
+        });
+        assertThat(gateway.sentMessages()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("si el destinatario ya no existe no hay a quién escribirle")
+    void discardsADeliveryWhoseRecipientIsGone() {
+        Delivery pending = register("gone");
+
+        drain(TEN, MAX_ATTEMPTS, closedCircuit(), id -> Optional.empty(), gateway).drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
+            assertThat(delivery.lastError()).isEqualTo("recipient not found");
+        });
+    }
+
+    @Test
+    @DisplayName("un error inesperado del gateway se trata como transitorio y se reintenta")
+    void retriesADeliveryWhenTheGatewayBreaksUnexpectedly() {
+        Delivery pending = register("unexpected");
+        EmailGateway broken = message -> {
+            throw new IllegalStateException();
+        };
+
+        drain(TEN, MAX_ATTEMPTS, closedCircuit(), RECIPIENTS, broken).drainOnce();
+
+        assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.FAILED);
+            assertThat(delivery.failureKind()).isEqualTo(FailureKind.TRANSIENT);
+            assertThat(delivery.lastError()).isEqualTo("delivery failed");
+            assertThat(delivery.nextAttemptAt()).isEqualTo(NOW.plus(INITIAL_DELAY));
+        });
+    }
+
+    @Test
+    @DisplayName("un lote vacío dejaría el worker girando sin hacer nada")
+    void rejectsABatchSizeBelowOne() {
+        assertThatThrownBy(() -> drain(0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("batch size must be positive");
+    }
+
+    @Test
+    @DisplayName("dos definiciones con el mismo código son el typo que buscamos evitar: no arranca")
+    void rejectsTwoDefinitionsWithTheSameCode() {
+        assertThatThrownBy(() -> drain(TEN, MAX_ATTEMPTS, closedCircuit(), RECIPIENTS, gateway,
+                List.of(birthday, new BirthNotification()), List.of(new FixedEmailRenderer())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("duplicate notification definition " + BirthNotification.CODE.value());
+    }
+
+    @Test
+    @DisplayName("dos renderers para el mismo canal dejarían el envío al azar: no arranca")
+    void rejectsTwoRenderersForTheSameChannel() {
+        assertThatThrownBy(() -> drain(TEN, MAX_ATTEMPTS, closedCircuit(), RECIPIENTS, gateway,
+                List.of(birthday), List.of(new FixedEmailRenderer(), new FixedEmailRenderer())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("duplicate renderer for " + Channel.EMAIL);
+    }
+
+    @Test
     @DisplayName("con el circuito abierto el worker no consume intentos")
     void doesNotConsumeAttemptsWhileTheCircuitIsOpen() {
         Delivery first = register("first");
@@ -270,15 +361,36 @@ class DrainPendingDeliveriesTest {
     }
 
     private DrainPendingDeliveries drain(int batchSize, int maxAttempts) {
-        return drain(batchSize, maxAttempts, new DeliveryCircuitBreaker(100, Duration.ofMinutes(1)));
+        return drain(batchSize, maxAttempts, closedCircuit());
     }
 
     private DrainPendingDeliveries drain(int batchSize, int maxAttempts, DeliveryCircuitBreaker breaker) {
+        return drain(batchSize, maxAttempts, breaker, RECIPIENTS, gateway);
+    }
+
+    private DrainPendingDeliveries drain(
+            int batchSize,
+            int maxAttempts,
+            DeliveryCircuitBreaker breaker,
+            RecipientResolver recipients,
+            EmailGateway gateway) {
+        return drain(batchSize, maxAttempts, breaker, recipients, gateway,
+                List.of(birthday), List.of(new FixedEmailRenderer()));
+    }
+
+    private DrainPendingDeliveries drain(
+            int batchSize,
+            int maxAttempts,
+            DeliveryCircuitBreaker breaker,
+            RecipientResolver recipients,
+            EmailGateway gateway,
+            List<NotificationDefinition> definitions,
+            List<ChannelRenderer> renderers) {
         return new DrainPendingDeliveries(
                 deliveries,
-                id -> Optional.of(new Recipient(id, COMPANY, CAMILA_NAME, CAMILA_EMAIL, ZoneId.of("America/Santiago"))),
-                List.of(birthday),
-                List.of(new FixedEmailRenderer()),
+                recipients,
+                definitions,
+                renderers,
                 gateway,
                 new FailureClassifier(),
                 new RetryPolicy(INITIAL_DELAY, MAX_DELAY, 0, maxAttempts, new Random(1)),
@@ -288,22 +400,30 @@ class DrainPendingDeliveriesTest {
                 batchSize);
     }
 
+    private static DeliveryCircuitBreaker closedCircuit() {
+        return new DeliveryCircuitBreaker(100, Duration.ofMinutes(1));
+    }
+
     private Delivery register(String key) {
         return register(key, BirthNotification.CODE);
     }
 
     private Delivery register(String key, NotificationCode code) {
+        return register(key, code, CAMILA_EMAIL, PAYLOAD);
+    }
+
+    private Delivery register(String key, NotificationCode code, String recipientEmail, String payload) {
         DeliveryOutcome outcome = deliveries.register(new NewDelivery(
                 COMPANY,
                 code,
                 NotificationCategory.CELEBRATION,
                 Urgency.NORMAL,
                 CAMILA_ID,
-                CAMILA_EMAIL,
+                recipientEmail,
                 Channel.EMAIL,
                 DeliveryStatus.PENDING,
                 key,
-                PAYLOAD,
+                payload,
                 null,
                 NOW,
                 NOW));
