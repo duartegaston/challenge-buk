@@ -3,16 +3,23 @@ package cl.buk.notifications.infrastructure.outbound.persistence;
 import cl.buk.notifications.domain.catalog.NotificationCode;
 import cl.buk.notifications.domain.catalog.RecipientId;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryFilter;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
+import cl.buk.notifications.domain.delivery.DeliveryPage;
+import cl.buk.notifications.domain.delivery.DeliveryView;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.port.DeliveryRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -102,6 +109,65 @@ class JpaDeliveryRepository implements DeliveryRepository {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<Delivery> lockPending(Instant now, int batchSize) {
         return deliveries.lockPendingBatch(now, batchSize).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DeliveryPage search(DeliveryFilter filter) {
+        var page = deliveries.findAll(matching(filter), PageRequest.of(filter.page(), filter.size()));
+        return new DeliveryPage(
+                page.getContent().stream().map(JpaDeliveryRepository::toView).toList(),
+                page.getTotalElements(),
+                filter.page(),
+                filter.size());
+    }
+
+    /**
+     * La página y el conteo salen de la misma fila, sin relaciones.
+     * El {@code ORDER BY} no va en el conteo: Postgres no lo necesita y
+     * Hibernate arma esa consulta con otro tipo de resultado.
+     */
+    private static Specification<DeliveryEntity> matching(DeliveryFilter filter) {
+        return (root, query, builder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(builder.equal(root.get("companyId"), filter.companyId()));
+            if (filter.recipientId() != null) {
+                predicates.add(builder.equal(root.get("recipientId"), filter.recipientId().value()));
+            }
+            if (filter.notificationCode() != null) {
+                predicates.add(builder.equal(root.get("notificationCode"), filter.notificationCode().value()));
+            }
+            if (filter.channel() != null) {
+                predicates.add(builder.equal(root.get("channel"), filter.channel()));
+            }
+            if (filter.status() != null) {
+                predicates.add(builder.equal(root.get("status"), filter.status()));
+            }
+            if (filter.requestedFrom() != null) {
+                predicates.add(builder.greaterThanOrEqualTo(root.get("requestedAt"), filter.requestedFrom()));
+            }
+            if (filter.requestedTo() != null) {
+                predicates.add(builder.lessThan(root.get("requestedAt"), filter.requestedTo()));
+            }
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                query.orderBy(builder.desc(root.get("requestedAt")), builder.desc(root.get("id")));
+            }
+            return builder.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private static DeliveryView toView(DeliveryEntity entity) {
+        return new DeliveryView(
+                entity.getId(),
+                entity.getCompanyId(),
+                entity.getNotificationCode(),
+                entity.getRecipientId(),
+                entity.getRecipientEmail(),
+                entity.getChannel(),
+                entity.getStatus(),
+                entity.getSuppressionReason(),
+                entity.getRequestedAt(),
+                entity.getSentAt());
     }
 
     @Override

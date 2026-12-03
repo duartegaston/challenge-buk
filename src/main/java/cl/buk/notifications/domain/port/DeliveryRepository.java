@@ -1,8 +1,10 @@
 package cl.buk.notifications.domain.port;
 
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryFilter;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
+import cl.buk.notifications.domain.delivery.DeliveryPage;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 
 import java.time.Instant;
@@ -31,4 +33,10 @@ public interface DeliveryRepository {
      * tomó la fila: el lock se suelta al hacer commit.
      */
     void update(Delivery delivery);
+
+    /**
+     * Bitácora de una empresa. El filtro siempre trae {@code companyId}:
+     * sin eso la consulta devolvería filas de otro cliente.
+     */
+    DeliveryPage search(DeliveryFilter filter);
 }

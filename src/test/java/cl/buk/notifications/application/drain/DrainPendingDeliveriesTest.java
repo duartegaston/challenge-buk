@@ -13,8 +13,10 @@ import cl.buk.notifications.domain.channel.ChannelRenderer;
 import cl.buk.notifications.domain.channel.RenderedMessage;
 import cl.buk.notifications.domain.channel.email.EmailMessage;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryFilter;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
+import cl.buk.notifications.domain.delivery.DeliveryPage;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.FailureKind;
 import cl.buk.notifications.domain.delivery.NewDelivery;
@@ -385,6 +387,11 @@ class DrainPendingDeliveriesTest {
                     .sorted(Comparator.comparing(Delivery::nextAttemptAt))
                     .limit(batchSize)
                     .toList();
+        }
+
+        @Override
+        public DeliveryPage search(DeliveryFilter filter) {
+            throw new UnsupportedOperationException("this test does not search history");
         }
 
         @Override

@@ -11,8 +11,10 @@ import cl.buk.notifications.domain.catalog.birthday.BirthNotification;
 import cl.buk.notifications.domain.catalog.birthday.BirthdayPayload;
 import cl.buk.notifications.domain.channel.Channel;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryFilter;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
+import cl.buk.notifications.domain.delivery.DeliveryPage;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.NewDelivery;
 import cl.buk.notifications.domain.policy.AntiSpamPolicy;
@@ -362,6 +364,11 @@ class SendNotificationTest {
         @Override
         public List<Delivery> lockPending(Instant now, int batchSize) {
             return List.of();
+        }
+
+        @Override
+        public DeliveryPage search(DeliveryFilter filter) {
+            throw new UnsupportedOperationException("this test does not search history");
         }
 
         @Override
