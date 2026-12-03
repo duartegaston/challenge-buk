@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -44,6 +45,7 @@ class NotificationApiTest extends PostgresIntegrationTest {
 
     @BeforeEach
     void cleanHistory() {
+        jdbc.update("DELETE FROM notification_delivery_archive");
         jdbc.update("DELETE FROM notification_delivery");
         jdbc.update("DELETE FROM notification_daily_counter");
     }
@@ -152,6 +154,25 @@ class NotificationApiTest extends PostgresIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(PROBLEM))
                 .andExpect(jsonPath("$.detail").value(containsString("page size")));
+    }
+
+    @Test
+    @DisplayName("un envío descartado muestra el error del proveedor")
+    void showsWhyADiscardedDeliveryWasNotSent() throws Exception {
+        mvc.perform(post(BIRTHDAY).contentType(MediaType.APPLICATION_JSON).content(birthday(CAMILA_ID)))
+                .andExpect(status().isCreated());
+        jdbc.update(
+                "UPDATE notification_delivery SET status = 'DISCARDED', last_error = ? WHERE recipient_id = ?",
+                "invalid mailbox",
+                CAMILA_ID);
+
+        mvc.perform(get(HISTORY)
+                        .param("companyId", COMPANY_CHILE.toString())
+                        .param("status", "DISCARDED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].status").value("DISCARDED"))
+                .andExpect(jsonPath("$.items[0].lastError").value("invalid mailbox"))
+                .andExpect(jsonPath("$.items[0].suppressionReason").value(nullValue()));
     }
 
     private static String birthday(UUID recipientId) {

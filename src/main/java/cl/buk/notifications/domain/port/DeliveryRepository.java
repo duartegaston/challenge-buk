@@ -36,7 +36,16 @@ public interface DeliveryRepository {
 
     /**
      * Bitácora de una empresa. El filtro siempre trae {@code companyId}:
-     * sin eso la consulta devolvería filas de otro cliente.
+     * sin eso la consulta devolvería filas de otro cliente. Incluye lo que
+     * ya se movió al archivo: la pregunta es quién fue notificado, no en qué
+     * tabla quedó la fila.
      */
     DeliveryPage search(DeliveryFilter filter);
+
+    /**
+     * Mueve al archivo hasta {@code batchSize} filas terminales pedidas
+     * antes de {@code cutoff}. {@code PENDING} y {@code FAILED} se quedan:
+     * siguen siendo la cola. Devuelve cuántas filas movió.
+     */
+    int archiveTerminal(Instant cutoff, int batchSize);
 }

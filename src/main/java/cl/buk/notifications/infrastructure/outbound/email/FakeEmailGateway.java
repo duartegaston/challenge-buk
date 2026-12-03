@@ -30,6 +30,15 @@ public class FakeEmailGateway implements EmailGateway {
         upcomingFailures.clear();
     }
 
+    public void clear() {
+        sent.clear();
+        upcomingFailures.clear();
+    }
+
+    public List<String> queuedFailures() {
+        return upcomingFailures.stream().map(InjectedFailure::error).toList();
+    }
+
     public void failNext(String error) {
         failNext(error, GatewayResult.UNCLASSIFIED, null);
     }

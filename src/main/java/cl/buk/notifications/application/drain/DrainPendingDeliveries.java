@@ -115,7 +115,7 @@ public class DrainPendingDeliveries {
                 case GatewayResult.Failure failure -> recordFailure(delivery, failure, now);
             }
         } catch (DeliveryNotRenderableException exception) {
-            log.warn("delivery {} was discarded", delivery.id().value());
+            log.warn("delivery {} was discarded: {}", delivery.id().value(), exception.getMessage());
             deliveries.update(delivery.discarded(FailureKind.PERMANENT, errorOf(exception)));
         } catch (RuntimeException exception) {
             recordFailure(delivery, GatewayResult.failure(errorOf(exception)), now);
@@ -132,7 +132,7 @@ public class DrainPendingDeliveries {
         if (kind != FailureKind.PERMANENT) {
             breaker.recordFailure(now);
         }
-        log.warn("delivery {} was not sent ({})", delivery.id().value(), kind);
+        log.warn("delivery {} was not sent ({}): {}", delivery.id().value(), kind, failure.error());
         deliveries.update(updated);
     }
 

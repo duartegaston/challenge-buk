@@ -26,6 +26,11 @@ Para ver el SQL que se ejecuta durante una demo:
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
+El historial de envíos está en <http://localhost:8080/history>. Hay que elegir una
+empresa: la consulta no lista notificaciones de otro cliente. La bandeja del
+proveedor falso, con el botón para inyectar el fallo del próximo envío, está en
+<http://localhost:8080/outbox>.
+
 ## Tests
 
 ```bash

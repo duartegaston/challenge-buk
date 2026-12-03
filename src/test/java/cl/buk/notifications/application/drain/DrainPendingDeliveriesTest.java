@@ -28,8 +28,13 @@ import cl.buk.notifications.infrastructure.outbound.email.FakeEmailGateway;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -142,9 +147,11 @@ class DrainPendingDeliveriesTest {
         gateway.failNext(INVALID_MAILBOX, BAD_REQUEST, null);
         DrainPendingDeliveries drain = drain(TEN);
 
-        drain.drainOnce();
-        clock.advance(MAX_DELAY);
-        drain.drainOnce();
+        List<String> warnings = warningsFrom(() -> {
+            drain.drainOnce();
+            clock.advance(MAX_DELAY);
+            drain.drainOnce();
+        });
 
         assertThat(deliveries.findById(pending.id()).orElseThrow()).satisfies(delivery -> {
             assertThat(delivery.status()).isEqualTo(DeliveryStatus.DISCARDED);
@@ -154,6 +161,8 @@ class DrainPendingDeliveriesTest {
             assertThat(delivery.nextAttemptAt()).isNull();
         });
         assertThat(gateway.sentMessages()).isEmpty();
+        assertThat(warnings).containsExactly(
+                "delivery " + pending.id().value() + " was not sent (PERMANENT): " + INVALID_MAILBOX);
     }
 
     @Test
@@ -238,6 +247,22 @@ class DrainPendingDeliveriesTest {
         assertThat(drain.drainOnce()).isEqualTo(2);
         assertThat(deliveries.findById(first.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.DISCARDED);
         assertThat(deliveries.findById(second.id()).orElseThrow().status()).isEqualTo(DeliveryStatus.DISCARDED);
+    }
+
+    private static List<String> warningsFrom(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(DrainPendingDeliveries.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     private DrainPendingDeliveries drain(int batchSize) {
@@ -392,6 +417,11 @@ class DrainPendingDeliveriesTest {
         @Override
         public DeliveryPage search(DeliveryFilter filter) {
             throw new UnsupportedOperationException("this test does not search history");
+        }
+
+        @Override
+        public int archiveTerminal(Instant cutoff, int batchSize) {
+            return 0;
         }
 
         @Override

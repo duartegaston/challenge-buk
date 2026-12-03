@@ -16,6 +16,8 @@ import cl.buk.notifications.domain.port.QuotaCounter;
 import cl.buk.notifications.domain.port.RecipientResolver;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,8 @@ import java.util.List;
  */
 @Service
 public class SendNotification {
+
+    private static final Logger log = LoggerFactory.getLogger(SendNotification.class);
 
     private static final String MISSING_EMAIL = "missing_email";
     private static final String KEY_SEPARATOR = ":";
@@ -83,6 +87,7 @@ public class SendNotification {
             DeliveryOutcome outcome = deliveries.register(
                     newDelivery(definition, plan, channel, deduplication, payloadJson, requestedAt, suppressedByQuota));
             admitted = admitted || admitted(outcome);
+            logSuppressed(recipient, outcome);
             outcomes.add(outcome);
         }
         // Un reintento idempotente no crea fila nueva: la reserva de ese intento se devuelve.
@@ -110,6 +115,16 @@ public class SendNotification {
 
     private boolean heldQuota(AbstractNotification<?> definition, DeliveryPlan plan) {
         return antiSpam.appliesTo(definition.urgency()) && plan.hasDeliverableChannel();
+    }
+
+    private static void logSuppressed(Recipient recipient, DeliveryOutcome outcome) {
+        if (outcome instanceof DeliveryOutcome.Created created
+                && created.delivery().status() == DeliveryStatus.SUPPRESSED) {
+            log.warn(
+                    "delivery suppressed for recipient {}: {}",
+                    recipient.id().value(),
+                    created.delivery().suppressionReason());
+        }
     }
 
     private static boolean admitted(DeliveryOutcome outcome) {

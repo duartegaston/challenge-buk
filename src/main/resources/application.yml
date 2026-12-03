@@ -46,7 +46,7 @@ notifications:
   worker:
     enabled: true
     batch-size: 50
-    poll-interval: 1s
+    poll-interval: 20s
     max-attempts: 5
   retry:
     initial-delay: 1s
@@ -55,6 +55,13 @@ notifications:
   circuit-breaker:
     failure-threshold: 5
     cooldown: 30s
+  # Mueve terminales viejas para que la cola no arrastre el historico.
+  # El historial lee las dos tablas. Apagarlo deja todo en notification_delivery.
+  archive:
+    enabled: true
+    retention: 30d
+    batch-size: 500
+    poll-interval: 1h
   # fake: la demo guarda los correos y puede inyectar fallos. sendgrid sale a la red.
   email:
     provider: fake

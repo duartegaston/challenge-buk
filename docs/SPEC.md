@@ -276,9 +276,13 @@ erDiagram
         uuid id PK
         uuid company_id FK
         varchar notification_code
-        uuid recipient_id
+        uuid recipient_id FK
+        varchar recipient_email
         varchar channel
         varchar status
+        varchar suppression_reason
+        text last_error "por que el proveedor rechazo el envio"
+        varchar idempotency_key "UNIQUE: el reenvio sigue siendo uno solo"
         timestamptz requested_at
         timestamptz sent_at
     }
@@ -303,6 +307,8 @@ erDiagram
 | `ix_delivery_due` parcial sobre `next_attempt_at WHERE status IN ('PENDING','FAILED')` | Consulta del worker sin recorrer la tabla histórica. `FAILED` sigue en la cola hasta que vence el reintento |
 | `ix_delivery_audit` sobre `(company_id, recipient_id, requested_at DESC)` | Auditoría y UI de historial, siempre con la empresa en el alcance |
 | `ix_delivery_archivable` parcial sobre `requested_at WHERE status IN ('SENT','DISCARDED','SUPPRESSED')` | Job de archivado |
+| `ux_delivery_archive_idempotency` (único) sobre `notification_delivery_archive.idempotency_key` | Un reenvío posterior al corte sigue encontrando el evento |
+| `ix_delivery_archive_audit` sobre `notification_delivery_archive (company_id, recipient_id, requested_at DESC)` | La misma consulta de historial, del lado archivado |
 
 Estados: `PENDING` (en cola) → `SENT` | `FAILED` (reintentable) → `DISCARDED`
 (error permanente o reintentos agotados). `SUPPRESSED` es terminal y lo escribe el
@@ -326,7 +332,7 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 | D-10 | Registry de renderers + validación al arrancar | Chequeo perezoso en el primer envío (el error aparece en producción); convención por nombre de archivo (es exactamente el typo que duele hoy) | Un renderer faltante tira la app abajo al desplegar; es intencional |
 | D-11 | Puerto `EmailGateway` con fake por defecto (registra envíos e inyecta fallos) y SendGrid real por property | Solo el adapter real (la demo depende de API key y red); un adapter que solo loguea (no permite probar reintentos ni mostrar el mail); SMTP local tipo Mailpit (otro servicio y otro transporte distinto al de SendGrid) | Hay que recordar que por defecto no sale un correo real |
 | D-12 | Solo Postgres como almacén de estado | Kafka/SQS (lo natural a otra escala, pero el enunciado da monolito y Postgres, y 139/s no lo justifica); **Redis para dedup**: `SETNX` reserva la clave antes del insert, así que si la transacción revierte queda marcado como enviado algo que nunca se envió, y perder una notificación es peor que duplicarla; además un failover sin persistencia pierde claves. **Redis para cupo**: es defendible porque el cupo es política y tolera aproximación, pero el incremento no participa de la transacción, así que una reversión consume cupo en silencio y hace falta compensación más un job de reconciliación | A escalas mucho mayores el outbox en la base se vuelve el cuello de botella |
-| D-13 | Una tabla operativa + job de archivado a `notification_delivery_archive`, y el historial consulta las dos | Una sola tabla para siempre (más simple, pero la tabla que el worker consulta cada poll es la misma que acumula un año de histórico); dos tablas desde el principio con doble escritura (cada una óptima, pero hay que garantizar consistencia en el camino crítico) | Un job más que operar, y las consultas de historial tienen que unir dos tablas |
+| D-13 | Una tabla operativa + job de archivado a `notification_delivery_archive`, y el historial consulta las dos. La clave de idempotencia se copia al archivo y el alta la consulta: si no, un reenvío posterior al corte volvería a salir. El archivo no guarda el payload | Una sola tabla para siempre (más simple, pero la tabla que el worker consulta cada poll es la misma que acumula un año de histórico); dos tablas desde el principio con doble escritura (cada una óptima, pero hay que garantizar consistencia en el camino crítico) | Un job más que operar, las consultas de historial unen dos tablas, y un correo archivado ya no se puede reconstruir desde el payload |
 | D-14 | UI server-side con Thymeleaf | SPA (mejor UX, mucho más trabajo para "una interfaz simple"); solo JSON (no cumple el pedido de interfaz) | UI deliberadamente austera |
 | D-15 | Docker Compose para Postgres y Testcontainers para los tests de integración | Postgres local por Homebrew (menos instalación, pero el repo no se levanta igual en otra máquina); H2 en modo Postgres (cero infraestructura, pero no soporta `SKIP LOCKED`, que es el corazón del diseño) | Levantar la demo depende de que Docker esté corriendo |
 | D-16 | Registrar también lo que no se envía (`SUPPRESSED`) | Registrar solo envíos efectivos | Más filas, a cambio de poder responder por qué *no* llegó |

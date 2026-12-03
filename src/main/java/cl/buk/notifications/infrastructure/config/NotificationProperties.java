@@ -26,7 +26,8 @@ public record NotificationProperties(
         @NotNull @Valid Worker worker,
         @NotNull @Valid Retry retry,
         @NotNull @Valid CircuitBreaker circuitBreaker,
-        @NotNull @Valid Email email) {
+        @NotNull @Valid Email email,
+        @NotNull @Valid Archive archive) {
 
     public record Worker(@Positive int batchSize, @NotNull Duration pollInterval, @Positive int maxAttempts) {
 
@@ -69,6 +70,21 @@ public record NotificationProperties(
     }
 
     public record Email(@NotBlank String from, @NotNull @Valid SendGrid sendgrid) {
+    }
+
+    public record Archive(@NotNull Duration retention, @Positive int batchSize, @NotNull Duration pollInterval) {
+
+        private static final String RETENTION = "archive retention must be positive";
+        private static final String POLL_INTERVAL = "archive poll interval must be positive";
+
+        public Archive {
+            if (retention == null || retention.isZero() || retention.isNegative()) {
+                throw new IllegalArgumentException(RETENTION);
+            }
+            if (pollInterval == null || pollInterval.isZero() || pollInterval.isNegative()) {
+                throw new IllegalArgumentException(POLL_INTERVAL);
+            }
+        }
     }
 
     public record SendGrid(

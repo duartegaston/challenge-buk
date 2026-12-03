@@ -1,5 +1,6 @@
 package cl.buk.notifications.infrastructure.config;
 
+import cl.buk.notifications.application.archive.ArchiveTerminalDeliveries;
 import cl.buk.notifications.application.drain.DrainPendingDeliveries;
 import cl.buk.notifications.domain.catalog.NotificationDefinition;
 import cl.buk.notifications.domain.catalog.birthday.BirthNotification;
@@ -115,5 +116,12 @@ class NotificationConfiguration {
                 json,
                 clock,
                 properties.worker().batchSize());
+    }
+
+    @Bean
+    ArchiveTerminalDeliveries archiveTerminalDeliveries(
+            DeliveryRepository deliveries, Clock clock, NotificationProperties properties) {
+        NotificationProperties.Archive archive = properties.archive();
+        return new ArchiveTerminalDeliveries(deliveries, clock, archive.retention(), archive.batchSize());
     }
 }
