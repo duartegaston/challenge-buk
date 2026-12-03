@@ -66,7 +66,8 @@
     <p class="empty" th:if="${deliveries == null and error == null}">Elegí una empresa para ver su historial.</p>
 
     <section th:if="${deliveries != null}">
-        <p class="summary" th:text="${deliveries.total} + ' notificaciones'"></p>
+        <p class="summary"
+           th:text="${deliveries.total == 1 ? '1 notificación' : deliveries.total + ' notificaciones'}"></p>
         <table>
             <thead>
             <tr>
