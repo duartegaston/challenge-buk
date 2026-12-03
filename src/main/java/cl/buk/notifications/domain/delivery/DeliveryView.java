@@ -19,5 +19,6 @@ public record DeliveryView(
         DeliveryStatus status,
         String suppressionReason,
         Instant requestedAt,
-        Instant sentAt) {
+        Instant sentAt,
+        String lastError) {
 }

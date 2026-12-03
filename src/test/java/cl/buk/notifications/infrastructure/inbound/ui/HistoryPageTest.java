@@ -98,6 +98,17 @@ class HistoryPageTest extends PostgresIntegrationTest {
                         .param("to", today.plusDays(1).toString()))
                 .andExpect(content().string(containsString(CAMILA_EMAIL)))
                 .andExpect(content().string(containsString(IGNACIO_ID.toString())));
+
+        jdbc.update(
+                "UPDATE notification_delivery SET status = 'DISCARDED', last_error = ? WHERE recipient_id = ?",
+                "invalid mailbox",
+                CAMILA_ID);
+        mvc.perform(get(HISTORY)
+                        .param("companyId", COMPANY_CHILE.toString())
+                        .param("status", "DISCARDED"))
+                .andExpect(content().string(containsString("invalid mailbox")))
+                .andExpect(content().string(containsString(CAMILA_EMAIL)))
+                .andExpect(content().string(not(containsString(IGNACIO_ID.toString()))));
     }
 
     @Test

@@ -62,20 +62,22 @@ class JpaDeliveryRepository implements DeliveryRepository {
                 WHERE delivery.id = candidates.id
                 RETURNING delivery.id, delivery.company_id, delivery.notification_code,
                           delivery.recipient_id, delivery.recipient_email, delivery.channel,
-                          delivery.status, delivery.suppression_reason, delivery.idempotency_key,
-                          delivery.requested_at, delivery.sent_at
+                          delivery.status, delivery.suppression_reason, delivery.last_error,
+                          delivery.idempotency_key, delivery.requested_at, delivery.sent_at
             )
             INSERT INTO notification_delivery_archive (
                 id, company_id, notification_code, recipient_id, recipient_email,
-                channel, status, suppression_reason, idempotency_key, requested_at, sent_at)
+                channel, status, suppression_reason, last_error, idempotency_key,
+                requested_at, sent_at)
             SELECT id, company_id, notification_code, recipient_id, recipient_email,
-                   channel, status, suppression_reason, idempotency_key, requested_at, sent_at
+                   channel, status, suppression_reason, last_error, idempotency_key,
+                   requested_at, sent_at
             FROM moved
             """;
 
     private static final String HISTORY_COLUMNS = """
             id, company_id, notification_code, recipient_id, recipient_email,
-            channel, status, suppression_reason, requested_at, sent_at
+            channel, status, suppression_reason, requested_at, sent_at, last_error
             """;
 
     private final DeliveryJpaRepository deliveries;
@@ -245,7 +247,8 @@ class JpaDeliveryRepository implements DeliveryRepository {
                 DeliveryStatus.valueOf((String) row[6]),
                 (String) row[7],
                 instant(row[8]),
-                instant(row[9]));
+                instant(row[9]),
+                (String) row[10]);
     }
 
     private static UUID uuid(Object value) {

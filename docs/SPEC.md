@@ -281,6 +281,7 @@ erDiagram
         varchar channel
         varchar status
         varchar suppression_reason
+        text last_error "por que el proveedor rechazo el envio"
         varchar idempotency_key "UNIQUE: el reenvio sigue siendo uno solo"
         timestamptz requested_at
         timestamptz sent_at

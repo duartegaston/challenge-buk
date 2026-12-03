@@ -25,9 +25,14 @@ import cl.buk.notifications.domain.port.RecipientResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -105,9 +110,14 @@ class SendNotificationTest {
     @Test
     @DisplayName("sin email el correo no queda pendiente, pero sí registrado con el motivo")
     void registersASuppressedDeliveryWhenTheRecipientHasNoEmail() {
-        DispatchResult result = sendNotification.send(birthday, IGNACIO_ID, new BirthdayPayload(CELEBRATION));
+        DispatchResult[] results = new DispatchResult[2];
+        List<String> warnings = warningsFrom(() -> {
+            results[0] = sendNotification.send(birthday, IGNACIO_ID, new BirthdayPayload(CELEBRATION));
+            results[1] = sendNotification.send(birthday, IGNACIO_ID, new BirthdayPayload(CELEBRATION));
+        });
 
-        assertThat(result.outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
+        assertThat(results[0].outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
+        assertThat(results[1].outcomes()).singleElement().isEqualTo(DeliveryOutcome.alreadyRegistered());
         assertThat(deliveries.all()).singleElement().satisfies(delivery -> {
             assertThat(delivery.channel()).isEqualTo(Channel.EMAIL);
             assertThat(delivery.status()).isEqualTo(DeliveryStatus.SUPPRESSED);
@@ -117,6 +127,8 @@ class SendNotificationTest {
             assertThat(delivery.idempotencyKey()).isEqualTo(birthdayKey(IGNACIO_ID));
         });
         assertThat(quota.count(COMPANY, IGNACIO_ID)).isZero();
+        assertThat(warnings).containsExactly(
+                "delivery suppressed for recipient " + IGNACIO_ID.value() + ": missing_email");
     }
 
     @Test
@@ -162,10 +174,15 @@ class SendNotificationTest {
         InMemoryQuotaCounter limited = new InMemoryQuotaCounter();
         SendNotification sender = sender(normalRouting(), CLOCK, limited, ONE_PER_DAY);
 
-        sender.send(birthday, CAMILA_ID, new BirthdayPayload(CELEBRATION));
-        DispatchResult blocked = sender.send(birthday, CAMILA_ID, new BirthdayPayload(NEXT_CELEBRATION));
+        DispatchResult[] blocked = new DispatchResult[1];
+        List<String> warnings = warningsFrom(() -> {
+            sender.send(birthday, CAMILA_ID, new BirthdayPayload(CELEBRATION));
+            blocked[0] = sender.send(birthday, CAMILA_ID, new BirthdayPayload(NEXT_CELEBRATION));
+        });
 
-        assertThat(blocked.outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
+        assertThat(blocked[0].outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
+        assertThat(warnings).containsExactly(
+                "delivery suppressed for recipient " + CAMILA_ID.value() + ": " + AntiSpamPolicy.DAILY_QUOTA);
         assertThat(deliveries.byKeyContaining(NEXT_CELEBRATION.toString())).satisfies(delivery -> {
             assertThat(delivery.status()).isEqualTo(DeliveryStatus.SUPPRESSED);
             assertThat(delivery.suppressionReason()).isEqualTo(AntiSpamPolicy.DAILY_QUOTA);
@@ -219,6 +236,22 @@ class SendNotificationTest {
                 deliveries,
                 json(),
                 clock);
+    }
+
+    private static List<String> warningsFrom(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(SendNotification.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     private static RoutingPolicy normalRouting() {

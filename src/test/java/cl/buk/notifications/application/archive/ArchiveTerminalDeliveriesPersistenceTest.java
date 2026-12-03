@@ -30,6 +30,7 @@ class ArchiveTerminalDeliveriesPersistenceTest extends PostgresIntegrationTest {
     private static final Instant OLD = Instant.parse("2020-01-01T00:00:00Z");
     private static final String PAYLOAD = "{\"celebrationDate\":\"2026-12-02\"}";
     private static final String QUOTA = "daily_quota";
+    private static final String INVALID_MAILBOX = "invalid mailbox";
     private static final UUID COMPANY_CHILE = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMPANY_MEXICO = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final RecipientId CAMILA_ID =
@@ -74,6 +75,7 @@ class ArchiveTerminalDeliveriesPersistenceTest extends PostgresIntegrationTest {
                 COMPANY_CHILE, CAMILA_ID, CAMILA_EMAIL, DeliveryStatus.SENT, Instant.now(), "sent-recent", null);
         UUID mexico = register(
                 COMPANY_MEXICO, LUCIA_ID, LUCIA_EMAIL, DeliveryStatus.SENT, OLD, "sent-mexico", null);
+        jdbc.update("UPDATE notification_delivery SET last_error = ? WHERE id = ?", INVALID_MAILBOX, discarded);
 
         assertThat(archive.archiveOnce()).isEqualTo(4);
 
@@ -84,6 +86,7 @@ class ArchiveTerminalDeliveriesPersistenceTest extends PostgresIntegrationTest {
                 .containsExactlyInAnyOrder(sent, discarded, suppressed, pending, failed, recent);
         assertThat(chile.items()).extracting(DeliveryView::recipientEmail).doesNotContain(LUCIA_EMAIL);
         assertThat(row(chile, suppressed).suppressionReason()).isEqualTo(QUOTA);
+        assertThat(row(chile, discarded).lastError()).isEqualTo(INVALID_MAILBOX);
 
         DeliveryPage mexicoHistory = history.search(filter(COMPANY_MEXICO, null));
         assertThat(mexicoHistory.items()).extracting(DeliveryView::id).containsExactly(mexico);

@@ -27,7 +27,8 @@ record HistoryResponse(List<HistoryItem> items, long total, int page, int size) 
             String status,
             String suppressionReason,
             Instant requestedAt,
-            Instant sentAt) {
+            Instant sentAt,
+            String lastError) {
 
         static HistoryItem from(DeliveryView view) {
             return new HistoryItem(
@@ -40,7 +41,8 @@ record HistoryResponse(List<HistoryItem> items, long total, int page, int size) 
                     view.status().name(),
                     view.suppressionReason(),
                     view.requestedAt(),
-                    view.sentAt());
+                    view.sentAt(),
+                    view.lastError());
         }
     }
 }

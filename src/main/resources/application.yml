@@ -46,7 +46,7 @@ notifications:
   worker:
     enabled: true
     batch-size: 50
-    poll-interval: 1s
+    poll-interval: 20s
     max-attempts: 5
   retry:
     initial-delay: 1s

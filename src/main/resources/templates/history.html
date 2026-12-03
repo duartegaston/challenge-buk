@@ -94,6 +94,7 @@
                 <td>
                     <span class="status" th:classappend="${row.status}" th:text="${row.status}">SENT</span>
                     <span class="reason" th:if="${row.suppressionReason != null}" th:text="${row.suppressionReason}"></span>
+                    <span class="reason" th:if="${row.lastError != null}" th:text="${row.lastError}"></span>
                 </td>
                 <td th:text="${row.sentAt}">—</td>
             </tr>
