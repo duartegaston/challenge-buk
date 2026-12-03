@@ -1,0 +1,205 @@
+:root {
+    color-scheme: light;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --line: #e7e5e4;
+    --paper: #fafaf9;
+    --panel: #ffffff;
+    --accent: #9a3412;
+    --sent: #166534;
+    --failed: #9a3412;
+    --pending: #1d4ed8;
+    --suppressed: #854d0e;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.45;
+}
+
+.top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.brand {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+nav {
+    display: flex;
+    gap: 1rem;
+}
+
+nav a {
+    color: var(--muted);
+    text-decoration: none;
+}
+
+nav a[aria-current="page"] {
+    color: var(--ink);
+    border-bottom: 2px solid var(--accent);
+}
+
+main {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1.5rem;
+}
+
+h1 {
+    margin: 0 0 0.25rem;
+    font-size: 1.75rem;
+    font-weight: 600;
+}
+
+.lead {
+    margin: 0 0 1.25rem;
+    color: var(--muted);
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    align-items: end;
+    margin-bottom: 1.25rem;
+    padding: 1rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+}
+
+label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+input,
+select,
+button {
+    font: inherit;
+    color: var(--ink);
+}
+
+input,
+select {
+    min-width: 10rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--line);
+    background: var(--panel);
+}
+
+button,
+.button {
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.summary,
+.empty,
+.error {
+    margin: 0 0 0.75rem;
+}
+
+.error {
+    color: var(--failed);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--panel);
+    font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+    padding: 0.55rem 0.7rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.muted,
+.reason {
+    color: var(--muted);
+}
+
+.reason {
+    display: block;
+    font-size: 0.85rem;
+}
+
+.status {
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.status.SENT { color: var(--sent); }
+.status.FAILED { color: var(--failed); }
+.status.DISCARDED { color: var(--failed); }
+.status.PENDING { color: var(--pending); }
+.status.SUPPRESSED { color: var(--suppressed); }
+
+.pager {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin-top: 1rem;
+}
+
+.mail {
+    margin: 0 0 1rem;
+    padding: 1rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+}
+
+.mail h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.05rem;
+}
+
+.mail pre {
+    white-space: pre-wrap;
+    margin: 0.75rem 0 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: end;
+    margin-bottom: 1.25rem;
+}

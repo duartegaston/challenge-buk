@@ -26,6 +26,9 @@ Para ver el SQL que se ejecuta durante una demo:
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
+El historial de envíos está en <http://localhost:8080/history>. Hay que elegir una
+empresa: la consulta no lista notificaciones de otro cliente.
+
 ## Tests
 
 ```bash

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Historial de notificaciones</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body>
+<header class="top">
+    <a class="brand" th:href="@{/history}">Central de notificaciones</a>
+    <nav>
+        <a th:href="@{/history}" aria-current="page">Historial</a>
+    </nav>
+</header>
+<main>
+    <h1>Historial</h1>
+    <p class="lead">Quién fue notificado, por qué canal y con qué resultado. La consulta siempre es de una sola empresa.</p>
+
+    <form method="get" th:action="@{/history}" class="filters">
+        <label>Empresa
+            <select name="companyId">
+                <option value="">Elegí una empresa</option>
+                <option th:each="company : ${companies}"
+                        th:value="${company.id}"
+                        th:text="${company.name}"
+                        th:selected="${companyId != null and company.id.toString() == companyId}"></option>
+            </select>
+        </label>
+        <label>Destinatario
+            <input type="text" name="recipientId" th:value="${recipientId}" placeholder="id del empleado">
+        </label>
+        <label>Código
+            <input type="text" name="code" th:value="${code}" placeholder="employee.birthday">
+        </label>
+        <label>Canal
+            <select name="channel">
+                <option value="">Todos</option>
+                <option th:each="item : ${channels}"
+                        th:value="${item}"
+                        th:text="${item}"
+                        th:selected="${item == channel}"></option>
+            </select>
+        </label>
+        <label>Estado
+            <select name="status">
+                <option value="">Todos</option>
+                <option th:each="item : ${statuses}"
+                        th:value="${item}"
+                        th:text="${item}"
+                        th:selected="${item == status}"></option>
+            </select>
+        </label>
+        <label>Desde
+            <input type="date" name="from" th:value="${from}">
+        </label>
+        <label>Hasta
+            <input type="date" name="to" th:value="${to}">
+        </label>
+        <button type="submit">Filtrar</button>
+    </form>
+
+    <p class="error" th:if="${error}" th:text="${error}"></p>
+
+    <p class="empty" th:if="${deliveries == null and error == null}">Elegí una empresa para ver su historial.</p>
+
+    <section th:if="${deliveries != null}">
+        <p class="summary" th:text="${deliveries.total} + ' notificaciones'"></p>
+        <table>
+            <thead>
+            <tr>
+                <th>Pedida</th>
+                <th>Código</th>
+                <th>Destinatario</th>
+                <th>Canal</th>
+                <th>Estado</th>
+                <th>Enviada</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:if="${deliveries.items.isEmpty()}">
+                <td colspan="6">No hay notificaciones con esos filtros.</td>
+            </tr>
+            <tr th:each="row : ${deliveries.items}">
+                <td th:text="${row.requestedAt}">2026-12-03T10:00:00Z</td>
+                <td th:text="${row.notificationCode}">employee.birthday</td>
+                <td>
+                    <span th:if="${row.recipientEmail != null}" th:text="${row.recipientEmail}">ana@example.com</span>
+                    <span class="muted" th:if="${row.recipientEmail == null}" th:text="${row.recipientId}">id</span>
+                </td>
+                <td th:text="${row.channel}">EMAIL</td>
+                <td>
+                    <span class="status" th:classappend="${row.status}" th:text="${row.status}">SENT</span>
+                    <span class="reason" th:if="${row.suppressionReason != null}" th:text="${row.suppressionReason}"></span>
+                </td>
+                <td th:text="${row.sentAt}">—</td>
+            </tr>
+            </tbody>
+        </table>
+        <nav class="pager" th:if="${pages > 1}">
+            <a th:if="${deliveries.page > 0}"
+               th:href="@{/history(companyId=${companyId},recipientId=${recipientId},code=${code},channel=${channel},status=${status},from=${from},to=${to},page=${deliveries.page - 1})}">Anterior</a>
+            <span th:text="${deliveries.page + 1} + ' / ' + ${pages}">1 / 2</span>
+            <a th:if="${(deliveries.page + 1) < pages}"
+               th:href="@{/history(companyId=${companyId},recipientId=${recipientId},code=${code},channel=${channel},status=${status},from=${from},to=${to},page=${deliveries.page + 1})}">Siguiente</a>
+        </nav>
+    </section>
+</main>
+</body>
+</html>
