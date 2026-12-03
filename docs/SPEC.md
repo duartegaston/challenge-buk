@@ -381,7 +381,8 @@ anti-spam: queda registrado para poder responder *por qué no* le llegó.
 
 ## 7. Decisiones
 
-Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
+Las que un revisor necesita ver desarrolladas están en `docs/solucion.md`.
+El catálogo completo:
 
 | # | Decisión | Alternativas descartadas | Costo aceptado |
 |---|---|---|---|
@@ -418,7 +419,7 @@ Formato completo (contexto, alternativas, costo) en `docs/solucion.md`. Resumen:
 
 | Riesgo | Mitigación en la PoC | Qué haría en producción |
 |---|---|---|
-| El worker procesa dos veces (*at least once*) | Índice único de idempotencia y transición de estado condicional | Métrica de duplicados y alerta |
+| El worker procesa dos veces (*at least once*) | El envío corre con la fila bloqueada, así otra instancia no la toma. La clave única evita un segundo alta. Si el proceso muere entre la aceptación del proveedor y el commit, la fila sigue pendiente y puede salir de nuevo | Métrica de duplicados y alerta |
 | Varias instancias toman la misma fila | `FOR UPDATE SKIP LOCKED` + test de concurrencia | Igual, más métrica de lock contention |
 | Caída larga de SendGrid agota los reintentos | Circuit breaker que pausa el drenado y clasificación de errores | Resilience4j con métricas y alertas |
 | Rate limit del proveedor a 139 mails/s | El worker es el único punto de salida: el techo es `batchSize / pollInterval` | Rate limiter explícito y cola por prioridad |

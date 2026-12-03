@@ -4,6 +4,8 @@ Mini central de notificaciones para el caso técnico de Buk: los equipos declara
 *qué pasó* y la central decide por qué canal avisar, controla el spam, entrega el
 mensaje y deja un registro auditable de todo, incluso de lo que decidió no enviar.
 
+- Documento de entrega: [`docs/solucion.md`](docs/solucion.md)
+- Guion de la demo: [`docs/demo.md`](docs/demo.md)
 - Contexto, decisiones y modelo de datos: [`docs/SPEC.md`](docs/SPEC.md)
 - Plan de trabajo por fases: [`docs/PLAN.md`](docs/PLAN.md)
 
