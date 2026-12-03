@@ -23,4 +23,8 @@ public record DeliveryPlan(Recipient recipient, List<Channel> channels) {
     public boolean canDeliver(Channel channel) {
         return channel != Channel.EMAIL || recipient.canReceiveEmail();
     }
+
+    public boolean hasDeliverableChannel() {
+        return channels.stream().anyMatch(this::canDeliver);
+    }
 }

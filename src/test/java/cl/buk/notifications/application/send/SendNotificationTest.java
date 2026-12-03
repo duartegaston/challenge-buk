@@ -1,6 +1,9 @@
 package cl.buk.notifications.application.send;
 
+import cl.buk.notifications.domain.catalog.AbstractNotification;
+import cl.buk.notifications.domain.catalog.DeduplicationKey;
 import cl.buk.notifications.domain.catalog.NotificationCategory;
+import cl.buk.notifications.domain.catalog.NotificationCode;
 import cl.buk.notifications.domain.catalog.Recipient;
 import cl.buk.notifications.domain.catalog.RecipientId;
 import cl.buk.notifications.domain.catalog.Urgency;
@@ -8,12 +11,16 @@ import cl.buk.notifications.domain.catalog.birthday.BirthNotification;
 import cl.buk.notifications.domain.catalog.birthday.BirthdayPayload;
 import cl.buk.notifications.domain.channel.Channel;
 import cl.buk.notifications.domain.delivery.Delivery;
+import cl.buk.notifications.domain.delivery.DeliveryFilter;
 import cl.buk.notifications.domain.delivery.DeliveryId;
 import cl.buk.notifications.domain.delivery.DeliveryOutcome;
+import cl.buk.notifications.domain.delivery.DeliveryPage;
 import cl.buk.notifications.domain.delivery.DeliveryStatus;
 import cl.buk.notifications.domain.delivery.NewDelivery;
+import cl.buk.notifications.domain.policy.AntiSpamPolicy;
 import cl.buk.notifications.domain.policy.RoutingPolicy;
 import cl.buk.notifications.domain.port.DeliveryRepository;
+import cl.buk.notifications.domain.port.QuotaCounter;
 import cl.buk.notifications.domain.port.RecipientResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -27,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,27 +50,34 @@ class SendNotificationTest {
     private static final Instant NOW = Instant.parse("2026-12-02T15:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final LocalDate CELEBRATION = LocalDate.parse("2026-12-02");
+    private static final LocalDate NEXT_CELEBRATION = LocalDate.parse("2026-12-03");
+    private static final int HIGH_QUOTA = 100;
+    private static final int ONE_PER_DAY = 1;
     private static final UUID COMPANY = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final RecipientId CAMILA_ID =
             RecipientId.of(UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001"));
+    private static final RecipientId MATIAS_ID =
+            RecipientId.of(UUID.fromString("aaaaaaaa-0000-0000-0000-000000000002"));
     private static final RecipientId IGNACIO_ID =
             RecipientId.of(UUID.fromString("aaaaaaaa-0000-0000-0000-000000000003"));
     private static final String CAMILA_EMAIL = "camila.rojas@example.com";
     private static final String PAYLOAD = "{\"celebrationDate\":\"2026-12-02\"}";
+    private static final ZoneId SANTIAGO = ZoneId.of("America/Santiago");
 
     private final BirthNotification birthday = new BirthNotification();
     private final InMemoryDeliveryRepository deliveries = new InMemoryDeliveryRepository();
     private final Map<RecipientId, Recipient> people = new LinkedHashMap<>();
 
+    private InMemoryQuotaCounter quota;
     private SendNotification sendNotification;
 
     @BeforeEach
     void setUp() {
         people.put(CAMILA_ID, person(CAMILA_ID, "Camila Rojas", CAMILA_EMAIL));
+        people.put(MATIAS_ID, person(MATIAS_ID, "Matias Fuentes", "matias.fuentes@example.com"));
         people.put(IGNACIO_ID, person(IGNACIO_ID, "Ignacio Soto", null));
-        sendNotification = sender(new RoutingPolicy(
-                Map.of(NotificationCategory.CELEBRATION, Map.of(Urgency.NORMAL, List.of(Channel.EMAIL))),
-                Set.of(Channel.EMAIL)));
+        quota = new InMemoryQuotaCounter();
+        sendNotification = sender(normalRouting(), CLOCK, quota, HIGH_QUOTA);
     }
 
     @Test
@@ -101,6 +116,7 @@ class SendNotificationTest {
             assertThat(delivery.nextAttemptAt()).isNull();
             assertThat(delivery.idempotencyKey()).isEqualTo(birthdayKey(IGNACIO_ID));
         });
+        assertThat(quota.count(COMPANY, IGNACIO_ID)).isZero();
     }
 
     @Test
@@ -114,17 +130,19 @@ class SendNotificationTest {
         assertThat(first.outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
         assertThat(second.outcomes()).singleElement().isEqualTo(DeliveryOutcome.alreadyRegistered());
         assertThat(deliveries.all()).hasSize(1);
+        assertThat(quota.count(COMPANY, CAMILA_ID)).isEqualTo(1);
     }
 
     @Test
     @DisplayName("con el canal apagado no se registra nada")
     void registersNothingWhenNoChannelIsEnabled() {
-        SendNotification silenced = sender(new RoutingPolicy(Map.of(), Set.of()));
+        SendNotification silenced = sender(new RoutingPolicy(Map.of(), Set.of()), CLOCK, quota, HIGH_QUOTA);
 
         DispatchResult result = silenced.send(birthday, CAMILA_ID, new BirthdayPayload(CELEBRATION));
 
         assertThat(result.outcomes()).isEmpty();
         assertThat(deliveries.all()).isEmpty();
+        assertThat(quota.count(COMPANY, CAMILA_ID)).isZero();
     }
 
     @Test
@@ -138,12 +156,87 @@ class SendNotificationTest {
         assertThat(deliveries.all()).isEmpty();
     }
 
-    private SendNotification sender(RoutingPolicy routing) {
-        return new SendNotification(new InMemoryRecipientResolver(people), routing, deliveries, json(), CLOCK);
+    @Test
+    @DisplayName("con el cupo agotado la notificación normal queda suprimida y el cupo no se consume")
+    void suppressesANormalNotificationWhenTheDailyQuotaIsExhausted() {
+        InMemoryQuotaCounter limited = new InMemoryQuotaCounter();
+        SendNotification sender = sender(normalRouting(), CLOCK, limited, ONE_PER_DAY);
+
+        sender.send(birthday, CAMILA_ID, new BirthdayPayload(CELEBRATION));
+        DispatchResult blocked = sender.send(birthday, CAMILA_ID, new BirthdayPayload(NEXT_CELEBRATION));
+
+        assertThat(blocked.outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
+        assertThat(deliveries.byKeyContaining(NEXT_CELEBRATION.toString())).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.SUPPRESSED);
+            assertThat(delivery.suppressionReason()).isEqualTo(AntiSpamPolicy.DAILY_QUOTA);
+            assertThat(delivery.nextAttemptAt()).isNull();
+        });
+        assertThat(limited.count(COMPANY, CAMILA_ID)).isEqualTo(ONE_PER_DAY);
+    }
+
+    @Test
+    @DisplayName("una notificación crítica sale igual con el cupo agotado y no lo consume")
+    void allowsCriticalNotificationsEvenWhenTheDailyQuotaIsExhausted() {
+        InMemoryQuotaCounter limited = new InMemoryQuotaCounter();
+        SendNotification sender = sender(celebrationRouting(), CLOCK, limited, ONE_PER_DAY);
+        CriticalCelebration critical = new CriticalCelebration();
+
+        sender.send(birthday, CAMILA_ID, new BirthdayPayload(CELEBRATION));
+        DispatchResult admitted = sender.send(critical, CAMILA_ID, new BirthdayPayload(CELEBRATION));
+
+        assertThat(admitted.outcomes()).singleElement().isInstanceOf(DeliveryOutcome.Created.class);
+        assertThat(deliveries.byKeyContaining(CriticalCelebration.CODE.value())).satisfies(delivery -> {
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.PENDING);
+            assertThat(delivery.urgency()).isEqualTo(Urgency.CRITICAL);
+            assertThat(delivery.suppressionReason()).isNull();
+        });
+        assertThat(limited.count(COMPANY, CAMILA_ID)).isEqualTo(ONE_PER_DAY);
+    }
+
+    @Test
+    @DisplayName("el cupo cambia de día a la medianoche de la empresa, no a la de UTC")
+    void countsTheQuotaOnTheCompanyLocalDay() {
+        LocalDate localDay = LocalDate.of(2026, 12, 1);
+        Instant localMidnight = localDay.plusDays(1).atStartOfDay(SANTIAGO).toInstant();
+        InMemoryQuotaCounter counter = new InMemoryQuotaCounter();
+
+        sender(normalRouting(), Clock.fixed(localMidnight.minusSeconds(1), ZoneOffset.UTC), counter, HIGH_QUOTA)
+                .send(birthday, CAMILA_ID, new BirthdayPayload(CELEBRATION));
+        sender(normalRouting(), Clock.fixed(localMidnight, ZoneOffset.UTC), counter, HIGH_QUOTA)
+                .send(birthday, MATIAS_ID, new BirthdayPayload(CELEBRATION));
+
+        assertThat(localMidnight.minusSeconds(1).atZone(ZoneOffset.UTC).toLocalDate()).isAfter(localDay);
+        assertThat(counter.usageDates(COMPANY, CAMILA_ID)).containsExactly(localDay);
+        assertThat(counter.usageDates(COMPANY, MATIAS_ID)).containsExactly(localDay.plusDays(1));
+    }
+
+    private SendNotification sender(RoutingPolicy routing, Clock clock, QuotaCounter counter, int dailyQuota) {
+        return new SendNotification(
+                new InMemoryRecipientResolver(people),
+                routing,
+                new AntiSpamPolicy(dailyQuota),
+                counter,
+                deliveries,
+                json(),
+                clock);
+    }
+
+    private static RoutingPolicy normalRouting() {
+        return new RoutingPolicy(
+                Map.of(NotificationCategory.CELEBRATION, Map.of(Urgency.NORMAL, List.of(Channel.EMAIL))),
+                Set.of(Channel.EMAIL));
+    }
+
+    private static RoutingPolicy celebrationRouting() {
+        return new RoutingPolicy(
+                Map.of(NotificationCategory.CELEBRATION, Map.of(
+                        Urgency.NORMAL, List.of(Channel.EMAIL),
+                        Urgency.CRITICAL, List.of(Channel.EMAIL))),
+                Set.of(Channel.EMAIL));
     }
 
     private static Recipient person(RecipientId id, String name, String email) {
-        return new Recipient(id, COMPANY, name, email, ZoneId.of("America/Santiago"));
+        return new Recipient(id, COMPANY, name, email, SANTIAGO);
     }
 
     private static String birthdayKey(RecipientId recipient) {
@@ -154,6 +247,36 @@ class SendNotificationTest {
         return new ObjectMapper()
                 .registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    }
+
+    private static final class CriticalCelebration extends AbstractNotification<BirthdayPayload> {
+
+        private static final NotificationCode CODE = NotificationCode.of("celebration.critical");
+
+        @Override
+        public NotificationCode code() {
+            return CODE;
+        }
+
+        @Override
+        public NotificationCategory category() {
+            return NotificationCategory.CELEBRATION;
+        }
+
+        @Override
+        public Urgency urgency() {
+            return Urgency.CRITICAL;
+        }
+
+        @Override
+        public Class<BirthdayPayload> payloadType() {
+            return BirthdayPayload.class;
+        }
+
+        @Override
+        public DeduplicationKey deduplicationKey(RecipientId recipient, BirthdayPayload payload) {
+            return DeduplicationKey.of(code(), recipient, payload.celebrationDate().toString());
+        }
     }
 
     private static final class InMemoryRecipientResolver implements RecipientResolver {
@@ -167,6 +290,35 @@ class SendNotificationTest {
         @Override
         public Optional<Recipient> find(RecipientId id) {
             return Optional.ofNullable(people.get(id));
+        }
+    }
+
+    private static final class InMemoryQuotaCounter implements QuotaCounter {
+
+        private final Map<QuotaKey, Integer> counts = new LinkedHashMap<>();
+        private final Map<QuotaKey, List<LocalDate>> dates = new LinkedHashMap<>();
+
+        @Override
+        public int reserve(UUID companyId, RecipientId recipientId, LocalDate usageDate) {
+            QuotaKey key = new QuotaKey(companyId, recipientId);
+            dates.computeIfAbsent(key, ignored -> new ArrayList<>()).add(usageDate);
+            return counts.merge(key, 1, Integer::sum);
+        }
+
+        @Override
+        public void release(UUID companyId, RecipientId recipientId, LocalDate usageDate) {
+            counts.merge(new QuotaKey(companyId, recipientId), -1, Integer::sum);
+        }
+
+        private int count(UUID companyId, RecipientId recipientId) {
+            return counts.getOrDefault(new QuotaKey(companyId, recipientId), 0);
+        }
+
+        private List<LocalDate> usageDates(UUID companyId, RecipientId recipientId) {
+            return List.copyOf(dates.getOrDefault(new QuotaKey(companyId, recipientId), List.of()));
+        }
+
+        private record QuotaKey(UUID companyId, RecipientId recipientId) {
         }
     }
 
@@ -215,6 +367,11 @@ class SendNotificationTest {
         }
 
         @Override
+        public DeliveryPage search(DeliveryFilter filter) {
+            throw new UnsupportedOperationException("this test does not search history");
+        }
+
+        @Override
         public void update(Delivery delivery) {
             String key = byKey.entrySet().stream()
                     .filter(entry -> entry.getValue().id().equals(delivery.id()))
@@ -226,6 +383,13 @@ class SendNotificationTest {
 
         private List<Delivery> all() {
             return List.copyOf(byKey.values());
+        }
+
+        private Delivery byKeyContaining(String fragment) {
+            return all().stream()
+                    .filter(delivery -> delivery.idempotencyKey().contains(fragment))
+                    .findFirst()
+                    .orElseThrow();
         }
     }
 }

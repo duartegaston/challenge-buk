@@ -22,6 +22,7 @@ import java.util.Map;
 public record NotificationProperties(
         @NotNull Map<Channel, Boolean> enabledChannels,
         @NotEmpty Map<NotificationCategory, Map<Urgency, List<Channel>>> routes,
+        @Positive int dailyQuotaPerRecipient,
         @NotNull @Valid Worker worker,
         @NotNull @Valid Retry retry,
         @NotNull @Valid CircuitBreaker circuitBreaker,

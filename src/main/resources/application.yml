@@ -39,6 +39,9 @@ notifications:
     CELEBRATION:
       NORMAL:
         - EMAIL
+  # Notificaciones normales por destinatario y día, en la zona de la empresa.
+  # CRITICAL no lo consume. Bajarlo a 1 es el caso de la demo.
+  daily-quota-per-recipient: 3
   # Cada instancia hace poll. El techo de salida es batch-size / poll-interval.
   worker:
     enabled: true
